@@ -14,20 +14,8 @@ import {
   completeTransfer,
   updateTransferProgress,
 } from '../../slices/transfer/transferSlice';
+import { formatFileSize } from '../../utils/formatters';
 import { BorderRadius, Colors, Shadows, Spacing, Typography } from '../../theme';
-
-// Convert bytes into readable KB or MB text using simple if checks.
-function formatFileSize(bytes) {
-  if (!bytes || bytes <= 0) {
-    return '0 KB';
-  }
-  const kb = bytes / 1024;
-  if (kb < 1024) {
-    return `${kb.toFixed(1)} KB`;
-  }
-  const mb = kb / 1024;
-  return `${mb.toFixed(2)} MB`;
-}
 
 export default function TransferScreen({ navigation }) {
   const dispatch = useDispatch();
