@@ -1,22 +1,17 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Provider } from 'react-redux';
 import { store } from './src/store/store';
-import { Colors } from './src/theme';
+import AppNavigator from './src/navigation/AppNavigator';
 
 export default function App() {
   return (
-    <Provider store={store}>
-      <StatusBar style="light" />
-      <View style={styles.root} />
-    </Provider>
+    <SafeAreaProvider>
+      <Provider store={store}>
+        <StatusBar style="light" />
+        <AppNavigator />
+      </Provider>
+    </SafeAreaProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: Colors.bgLight,
-  },
-});
