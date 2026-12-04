@@ -166,7 +166,7 @@ const styles = StyleSheet.create({
     fontSize: Typography.size.xs,
     fontWeight: Typography.weight.semi,
     color: Colors.textMuted,
-    letterSpacing: Typography.spacing.button,
+    letterSpacing: Typography.letterSpacing.button,
     marginBottom: Spacing.xxs,
   },
   urlText: {
@@ -179,7 +179,7 @@ const styles = StyleSheet.create({
     fontSize: Typography.size.xxl,
     fontWeight: Typography.weight.bold,
     fontFamily: Typography.fontFamily.mono,
-    letterSpacing: Typography.spacing.pin,
+    letterSpacing: Typography.letterSpacing.pin,
     color: Colors.textDark,
     textAlign: 'center',
   },

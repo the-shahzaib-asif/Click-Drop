@@ -62,7 +62,7 @@ const styles = StyleSheet.create({
     color: Colors.primary,
     fontSize: Typography.size.base,
     fontWeight: Typography.weight.semi,
-    letterSpacing: Typography.spacing.button,
+    letterSpacing: Typography.letterSpacing.button,
     textAlign: 'center',
   },
 });

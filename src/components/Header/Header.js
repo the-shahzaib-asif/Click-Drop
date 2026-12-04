@@ -108,7 +108,7 @@ const styles = StyleSheet.create({
     color: Colors.textWhite,
     fontSize: Typography.size.lg,
     fontWeight: Typography.weight.semi,
-    letterSpacing: Typography.spacing.tight,
+    letterSpacing: Typography.letterSpacing.tight,
     textAlign: 'center',
   },
   subtitle: {
