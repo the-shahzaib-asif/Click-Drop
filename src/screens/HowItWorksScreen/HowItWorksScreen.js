@@ -13,7 +13,7 @@ const STEPS = [
   {
     number: '2',
     title: 'Open Local URL on Laptop',
-    description: 'Scan the QR code or type the local address into Chrome or Edge.',
+    description: 'Tap Start Sharing and type the local address into Chrome or Edge.',
   },
   {
     number: '3',
@@ -36,7 +36,6 @@ export default function HowItWorksScreen({ navigation }) {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* Clean single list card with hairline dividers */}
         <View style={styles.stepsCard}>
           {STEPS.map((step, index) => {
             const isLast = index === STEPS.length - 1;
@@ -57,16 +56,18 @@ export default function HowItWorksScreen({ navigation }) {
           })}
         </View>
 
-        {/* Clean left-accent callout for Hotspot tip */}
+        {/* Clean Google tonal callout card */}
         <View style={styles.tipCard}>
-          <View style={styles.tipTitleRow}>
+          <View style={styles.tipIconCircle}>
             <Ionicons name="bulb-outline" size={18} color={Colors.primary} />
-            <Text style={styles.tipTitle}>Phone Hotspot Works Best</Text>
           </View>
-          <Text style={styles.tipText}>
-            Campus or public WiFi often blocks local device connections. Phone Hotspot
-            needs zero internet data and gives maximum speed.
-          </Text>
+          <View style={styles.tipTextBox}>
+            <Text style={styles.tipTitle}>Phone Hotspot works best</Text>
+            <Text style={styles.tipText}>
+              Campus or public WiFi often blocks local device connections. Phone Hotspot
+              needs zero internet data and gives maximum speed.
+            </Text>
+          </View>
         </View>
 
         <PrimaryButton
@@ -109,7 +110,7 @@ const styles = StyleSheet.create({
   stepCircle: {
     width: 28,
     height: 28,
-    borderRadius: BorderRadius.circle,
+    borderRadius: 14,
     backgroundColor: Colors.primaryLight,
     alignItems: 'center',
     justifyContent: 'center',
@@ -140,30 +141,36 @@ const styles = StyleSheet.create({
     marginHorizontal: Spacing.md,
   },
   tipCard: {
-    backgroundColor: Colors.bgCard,
-    borderRadius: BorderRadius.sm,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderLeftWidth: 3,
-    borderLeftColor: Colors.primary,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.sm,
+    backgroundColor: Colors.primaryLight,
+    borderRadius: BorderRadius.md,
     padding: Spacing.md,
     marginTop: Spacing.md,
   },
-  tipTitleRow: {
-    flexDirection: 'row',
+  tipIconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.bgCard,
     alignItems: 'center',
-    gap: 6,
-    marginBottom: 4,
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  tipTextBox: {
+    flex: 1,
   },
   tipTitle: {
     fontSize: Typography.size.base,
     fontWeight: Typography.weight.semi,
-    color: Colors.textDark,
+    color: Colors.textOnLight,
+    marginBottom: 2,
   },
   tipText: {
     fontSize: Typography.size.sm,
     lineHeight: Typography.lineHeight.base,
-    color: Colors.textMuted,
+    color: Colors.textDark,
   },
   backButton: {
     marginTop: Spacing.xl,
