@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -25,8 +24,8 @@ export default function ClipboardScreen() {
   const sessionStatus = useSelector((state) => state.session.status);
   const clipboard = useSelector((state) => state.clipboard);
 
-  // Local text box state stays synced whenever Redux clipboard.text updates.
   const [draftText, setDraftText] = useState(clipboard.text);
+  const [feedback, setFeedback] = useState('');
 
   useEffect(() => {
     setDraftText(clipboard.text);
@@ -49,10 +48,15 @@ export default function ClipboardScreen() {
     sourceLabel = 'From Laptop';
   }
 
+  function showBriefFeedback(message) {
+    setFeedback(message);
+    setTimeout(() => setFeedback(''), 2000);
+  }
+
   function handleSendText() {
     const cleanText = draftText.trim();
     if (!cleanText) {
-      Alert.alert('Empty Text', 'Please type or paste some text before sending.');
+      showBriefFeedback('Type or paste text first');
       return;
     }
 
@@ -63,29 +67,42 @@ export default function ClipboardScreen() {
         source: CLIPBOARD_SOURCE.PHONE,
       })
     );
-    Alert.alert('Text Saved', 'Saved to synced clipboard (live WebSocket sends in Phase 6).');
+    showBriefFeedback('Saved to synced clipboard');
   }
 
-  function handlePasteText() {
-    // TODO (Phase 6): Read real Android clipboard using expo-clipboard.
-    Alert.alert(
-      'Paste from Phone',
-      'Reading your Android clipboard automatically will be wired in Phase 6 using expo-clipboard.'
-    );
+  async function handlePasteText() {
+    // Web clipboard read when allowed; Phase 6 wires Android expo-clipboard.
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.readText) {
+      try {
+        const clip = await navigator.clipboard.readText();
+        if (clip) {
+          setDraftText(clip);
+          showBriefFeedback('Pasted from clipboard');
+          return;
+        }
+      } catch (e) {
+        // Browser denied permission; fall back to friendly notice below.
+      }
+    }
+    showBriefFeedback('Type or press Ctrl+V (Android paste adds in Phase 6)');
   }
 
   function handleCopyText() {
-    if (!draftText.trim()) {
-      Alert.alert('Nothing to Copy', 'The text box is currently empty.');
+    const cleanText = draftText.trim();
+    if (!cleanText) {
+      showBriefFeedback('Nothing to copy');
       return;
     }
-    // TODO (Phase 6): Copy text to Android clipboard using expo-clipboard.
-    Alert.alert('Copy', 'Copying directly to Android clipboard will be wired in Phase 6.');
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(cleanText).catch(() => {});
+    }
+    showBriefFeedback('Copied text');
   }
 
   function handleClearText() {
     setDraftText('');
     dispatch(clearClipboard());
+    showBriefFeedback('Cleared');
   }
 
   function handleClearImage() {
@@ -94,9 +111,11 @@ export default function ClipboardScreen() {
 
   return (
     <View style={styles.screen}>
-      <Header title="Clipboard Sync" subtitle="Share text and screenshots quickly">
-        <StatusBadge status={badgeStatus} />
-      </Header>
+      <Header
+        title="Clipboard"
+        subtitle="Sync text & screenshots"
+        rightElement={<StatusBadge status={badgeStatus} />}
+      />
 
       <ScrollView
         style={styles.scroll}
@@ -104,61 +123,66 @@ export default function ClipboardScreen() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Text Clipboard Card */}
+        {/* Text Sync Card */}
         <View style={styles.card}>
-          <View style={styles.cardTitleRow}>
-            <View style={styles.titleLeft}>
-              <Ionicons name="clipboard-outline" size={20} color={Colors.primary} />
-              <Text style={styles.cardTitle}>Shared Text</Text>
-            </View>
+          <View style={styles.cardHeader}>
+            <Text style={styles.cardTitle}>Shared Text</Text>
             {sourceLabel ? <Text style={styles.sourceTag}>{sourceLabel}</Text> : null}
           </View>
 
           <TextInput
+            nativeID="clipboard-text-input"
             style={styles.textInput}
             multiline
             value={draftText}
             onChangeText={setDraftText}
-            placeholder="Type or paste a link, note, or code here..."
+            placeholder="Paste a link, code, or note..."
             placeholderTextColor={Colors.textMuted}
             textAlignVertical="top"
           />
 
-          <View style={styles.buttonRow}>
-            <PrimaryButton
-              title="Send"
-              onPress={handleSendText}
-              style={styles.halfButton}
-            />
-            <SecondaryButton
-              title="Paste"
+          {/* Compact 1-row toolbar: Paste, Copy, Clear */}
+          <View style={styles.toolbarRow}>
+            <Pressable
               onPress={handlePasteText}
-              style={styles.halfButton}
-            />
+              style={({ pressed }) => [styles.toolChip, pressed && styles.pressed]}
+            >
+              <Ionicons name="clipboard-outline" size={15} color={Colors.textDark} />
+              <Text style={styles.toolChipText}>Paste</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={handleCopyText}
+              style={({ pressed }) => [styles.toolChip, pressed && styles.pressed]}
+            >
+              <Ionicons name="copy-outline" size={15} color={Colors.textDark} />
+              <Text style={styles.toolChipText}>Copy</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={handleClearText}
+              style={({ pressed }) => [styles.toolChip, pressed && styles.pressed]}
+            >
+              <Ionicons name="trash-outline" size={15} color={Colors.textMuted} />
+              <Text style={[styles.toolChipText, styles.clearText]}>Clear</Text>
+            </Pressable>
           </View>
 
-          <View style={styles.buttonRow}>
-            <SecondaryButton
-              title="Copy"
-              onPress={handleCopyText}
-              style={styles.halfButton}
-            />
-            <SecondaryButton
-              title="Clear"
-              onPress={handleClearText}
-              style={styles.halfButton}
-            />
-          </View>
+          <PrimaryButton
+            title="Send Text"
+            onPress={handleSendText}
+            fullWidth
+            style={styles.sendButton}
+          />
+
+          {feedback ? <Text style={styles.feedbackText}>{feedback}</Text> : null}
         </View>
 
         {/* Image Clipboard Card */}
         <View style={styles.cardSpacing}>
           <View style={styles.card}>
-            <View style={styles.cardTitleRow}>
-              <View style={styles.titleLeft}>
-                <Ionicons name="image-outline" size={20} color={Colors.primary} />
-                <Text style={styles.cardTitle}>Clipboard Image</Text>
-              </View>
+            <View style={styles.cardHeader}>
+              <Text style={styles.cardTitle}>Clipboard Image</Text>
             </View>
 
             {clipboard.imageUri ? (
@@ -177,34 +201,41 @@ export default function ClipboardScreen() {
               </View>
             ) : (
               <View style={styles.emptyImageBox}>
-                <Ionicons name="image-outline" size={28} color={Colors.textMuted} />
+                <Ionicons name="image-outline" size={24} color={Colors.textMuted} />
+                <Text style={styles.emptyImageTitle}>No screenshot synced</Text>
                 <Text style={styles.emptyImageText}>
-                  No image synced yet. Press Ctrl+V with a screenshot on your laptop
-                  browser to see it here.
+                  Press Ctrl+V on your laptop browser to send a screenshot
                 </Text>
               </View>
             )}
           </View>
         </View>
 
-        {/* Recent Synced Text History */}
+        {/* Recent Text Clips */}
         {clipboard.history.length > 0 ? (
           <View style={styles.historySection}>
-            <Text style={styles.historyTitle}>Recent Clips (Tap to Reuse)</Text>
-            {clipboard.history.map((entry) => (
-              <Pressable
-                key={entry.id}
-                onPress={() => setDraftText(entry.text)}
-                style={({ pressed }) => [
-                  styles.historyItem,
-                  pressed && styles.historyItemPressed,
-                ]}
-              >
-                <Text style={styles.historyText} numberOfLines={2}>
-                  {entry.text}
-                </Text>
-              </Pressable>
-            ))}
+            <Text style={styles.historyTitle}>Recent clips</Text>
+            <View style={styles.historyListCard}>
+              {clipboard.history.map((entry, index) => {
+                const isLast = index === clipboard.history.length - 1;
+                return (
+                  <View key={entry.id}>
+                    <Pressable
+                      onPress={() => setDraftText(entry.text)}
+                      style={({ pressed }) => [
+                        styles.historyItem,
+                        pressed && styles.historyItemPressed,
+                      ]}
+                    >
+                      <Text style={styles.historyText} numberOfLines={2}>
+                        {entry.text}
+                      </Text>
+                    </Pressable>
+                    {!isLast ? <View style={styles.divider} /> : null}
+                  </View>
+                );
+              })}
+            </View>
           </View>
         ) : null}
       </ScrollView>
@@ -222,30 +253,25 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: Spacing.screenH,
-    paddingTop: Spacing.lg,
+    paddingTop: Spacing.md,
     paddingBottom: Spacing.xxl,
   },
   card: {
     backgroundColor: Colors.bgCard,
-    borderRadius: BorderRadius.lg,
+    borderRadius: BorderRadius.md,
     borderWidth: 1,
     borderColor: Colors.border,
-    padding: Spacing.lg,
+    padding: Spacing.md,
     ...Shadows.card,
   },
   cardSpacing: {
     marginTop: Spacing.md,
   },
-  cardTitleRow: {
+  cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: Spacing.sm,
-  },
-  titleLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
   },
   cardTitle: {
     fontSize: Typography.size.md,
@@ -257,29 +283,54 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weight.semi,
     color: Colors.primary,
     backgroundColor: Colors.primaryLight,
-    paddingVertical: Spacing.xxs,
+    paddingVertical: 4,
     paddingHorizontal: Spacing.xs,
     borderRadius: BorderRadius.pill,
   },
   textInput: {
-    minHeight: 120,
+    minHeight: 112,
     backgroundColor: Colors.bgInput,
     borderRadius: BorderRadius.sm,
-    borderWidth: 1,
-    borderColor: Colors.border,
     padding: Spacing.sm,
     fontSize: Typography.size.base,
     lineHeight: Typography.lineHeight.base,
     color: Colors.textDark,
-    marginBottom: Spacing.sm,
   },
-  buttonRow: {
+  toolbarRow: {
     flexDirection: 'row',
-    gap: Spacing.sm,
-    marginTop: Spacing.xs,
+    gap: Spacing.xs,
+    marginTop: Spacing.sm,
   },
-  halfButton: {
+  toolChip: {
     flex: 1,
+    height: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: Colors.bgInput,
+    borderRadius: BorderRadius.xs,
+  },
+  toolChipText: {
+    fontSize: Typography.size.sm,
+    fontWeight: Typography.weight.medium,
+    color: Colors.textDark,
+  },
+  clearText: {
+    color: Colors.textMuted,
+  },
+  pressed: {
+    opacity: 0.7,
+  },
+  sendButton: {
+    marginTop: Spacing.sm,
+  },
+  feedbackText: {
+    fontSize: Typography.size.xs,
+    fontWeight: Typography.weight.medium,
+    color: Colors.success,
+    textAlign: 'center',
+    marginTop: Spacing.xs,
   },
   previewImage: {
     width: '100%',
@@ -293,34 +344,41 @@ const styles = StyleSheet.create({
   emptyImageBox: {
     backgroundColor: Colors.bgInput,
     borderRadius: BorderRadius.sm,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.lg,
+    paddingVertical: Spacing.lg,
+    paddingHorizontal: Spacing.md,
     alignItems: 'center',
   },
+  emptyImageTitle: {
+    fontSize: Typography.size.base,
+    fontWeight: Typography.weight.semi,
+    color: Colors.textDark,
+    marginTop: Spacing.xs,
+  },
   emptyImageText: {
-    fontSize: Typography.size.sm,
-    lineHeight: Typography.lineHeight.base,
+    fontSize: Typography.size.xs,
     color: Colors.textMuted,
     textAlign: 'center',
-    marginTop: Spacing.xs,
+    marginTop: 2,
   },
   historySection: {
     marginTop: Spacing.lg,
   },
   historyTitle: {
-    fontSize: Typography.size.base,
-    fontWeight: Typography.weight.bold,
-    color: Colors.textDark,
+    fontSize: Typography.size.sm,
+    fontWeight: Typography.weight.semi,
+    color: Colors.textMuted,
     marginBottom: Spacing.xs,
+    marginLeft: 2,
   },
-  historyItem: {
+  historyListCard: {
     backgroundColor: Colors.bgCard,
-    borderRadius: BorderRadius.sm,
+    borderRadius: BorderRadius.md,
     borderWidth: 1,
     borderColor: Colors.border,
+    ...Shadows.subtle,
+  },
+  historyItem: {
     padding: Spacing.sm,
-    marginBottom: Spacing.xs,
   },
   historyItemPressed: {
     backgroundColor: Colors.bgInput,
@@ -329,5 +387,10 @@ const styles = StyleSheet.create({
     fontSize: Typography.size.sm,
     lineHeight: Typography.lineHeight.sm,
     color: Colors.textDark,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: Colors.border,
+    marginHorizontal: Spacing.sm,
   },
 });
