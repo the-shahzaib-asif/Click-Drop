@@ -1,11 +1,12 @@
 import React from 'react';
+import { StyleSheet, View } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import TransferScreen from '../screens/TransferScreen/TransferScreen';
 import ClipboardScreen from '../screens/ClipboardScreen/ClipboardScreen';
 import SessionHistoryScreen from '../screens/SessionHistoryScreen/SessionHistoryScreen';
-import { Colors, Spacing, Typography } from '../theme';
+import { BorderRadius, Colors, Spacing, Typography } from '../theme';
 
 const Tab = createBottomTabNavigator();
 
@@ -30,21 +31,30 @@ export default function MainTabNavigator() {
         headerShown: false,
         tabBarActiveTintColor: Colors.primary,
         tabBarInactiveTintColor: Colors.textMuted,
+        tabBarItemStyle: {
+          paddingVertical: 4,
+        },
         tabBarLabelStyle: {
           fontSize: Typography.size.sm,
+          lineHeight: Typography.lineHeight.sm,
           fontWeight: Typography.weight.semi,
+          marginTop: 2,
         },
         tabBarStyle: {
           backgroundColor: Colors.bgCard,
           borderTopColor: Colors.border,
           borderTopWidth: 1,
-          paddingTop: Spacing.xs,
+          paddingTop: 6,
           paddingBottom: bottomPadding,
-          height: 58 + bottomPadding,
+          height: 70 + bottomPadding,
         },
-        tabBarIcon: ({ color, size, focused }) => {
+        tabBarIcon: ({ color, focused }) => {
           const iconName = getTabIconName(route.name, focused);
-          return <Ionicons name={iconName} size={size} color={color} />;
+          return (
+            <View style={[styles.iconPill, focused && styles.iconPillActive]}>
+              <Ionicons name={iconName} size={20} color={color} />
+            </View>
+          );
         },
       })}
     >
@@ -66,3 +76,16 @@ export default function MainTabNavigator() {
     </Tab.Navigator>
   );
 }
+
+const styles = StyleSheet.create({
+  iconPill: {
+    width: 56,
+    height: 30,
+    borderRadius: BorderRadius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconPillActive: {
+    backgroundColor: Colors.primaryLight,
+  },
+});

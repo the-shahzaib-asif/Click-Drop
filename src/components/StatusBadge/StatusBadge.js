@@ -5,21 +5,21 @@ import { BorderRadius, Colors, Spacing, Typography } from '../../theme';
 // Simple lookup map for each connection state color and short label.
 const STATUS_MAP = {
   connected: {
-    dotColor: Colors.success,
+    dotColor: Colors.successDot,
     bgColor: Colors.successBg,
-    textColor: '#15803D',
+    textColor: Colors.success,
     defaultLabel: 'Connected',
   },
   waiting: {
-    dotColor: Colors.warning,
+    dotColor: Colors.warningDot,
     bgColor: Colors.warningBg,
-    textColor: '#B45309',
+    textColor: Colors.warning,
     defaultLabel: 'Waiting',
   },
   disconnected: {
     dotColor: Colors.danger,
     bgColor: Colors.dangerBg,
-    textColor: '#B91C1C',
+    textColor: Colors.danger,
     defaultLabel: 'Offline',
   },
 };
@@ -41,7 +41,7 @@ const styles = StyleSheet.create({
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
+    alignSelf: 'center',
     borderRadius: BorderRadius.pill,
     paddingVertical: 5,
     paddingHorizontal: Spacing.sm,

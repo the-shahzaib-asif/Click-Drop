@@ -5,9 +5,20 @@ import { BorderRadius, Colors, Spacing, Typography } from '../../theme';
 
 const ANDROID_TOP_INSET = Platform.OS === 'android' ? StatusBar.currentHeight || 0 : 0;
 
+// Prevent Web aria-hidden focus warning when navigating away from a pressed button.
+function blurButtonOnWeb() {
+  if (Platform.OS === 'web' && typeof document !== 'undefined') {
+    const active = document.activeElement;
+    if (active && typeof active.blur === 'function') {
+      active.blur();
+    }
+  }
+}
+
 export default function Header({
   title,
   subtitle,
+  showBrandIcon = false,
   onBackPress,
   rightLabel,
   onRightPress,
@@ -15,13 +26,27 @@ export default function Header({
   children,
   style,
 }) {
+  function handleBack() {
+    blurButtonOnWeb();
+    if (onBackPress) {
+      onBackPress();
+    }
+  }
+
+  function handleRight() {
+    blurButtonOnWeb();
+    if (onRightPress) {
+      onRightPress();
+    }
+  }
+
   return (
     <View style={[styles.container, style]}>
       <View style={styles.topRow}>
         <View style={styles.leftArea}>
           {onBackPress ? (
             <Pressable
-              onPress={onBackPress}
+              onPress={handleBack}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="Go back"
@@ -29,6 +54,12 @@ export default function Header({
             >
               <Ionicons name="arrow-back" size={20} color={Colors.textDark} />
             </Pressable>
+          ) : null}
+
+          {showBrandIcon ? (
+            <View style={styles.brandBadge}>
+              <Ionicons name="swap-vertical" size={18} color={Colors.textWhite} />
+            </View>
           ) : null}
 
           <View style={styles.titleBox}>
@@ -48,14 +79,14 @@ export default function Header({
 
           {rightLabel && onRightPress ? (
             <Pressable
-              onPress={onRightPress}
+              onPress={handleRight}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel={rightLabel}
+              accessibilityLabel={rightLabel === '?' ? 'How it works' : rightLabel}
               style={({ pressed }) => [styles.iconButton, pressed && styles.iconPressed]}
             >
               {rightLabel === '?' ? (
-                <Ionicons name="help-circle-outline" size={22} color={Colors.textDark} />
+                <Ionicons name="help-circle-outline" size={22} color={Colors.textMuted} />
               ) : (
                 <Text style={styles.iconText}>{rightLabel}</Text>
               )}
@@ -82,19 +113,28 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 40,
+    minHeight: 42,
     gap: Spacing.sm,
   },
   leftArea: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.xs,
+    gap: Spacing.sm,
   },
   rightArea: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'flex-end',
     gap: Spacing.xs,
+  },
+  brandBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   iconButton: {
     width: 36,
@@ -123,7 +163,7 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     color: Colors.textMuted,
-    fontSize: Typography.size.sm,
+    fontSize: Typography.size.xs,
     marginTop: 1,
   },
   body: {
