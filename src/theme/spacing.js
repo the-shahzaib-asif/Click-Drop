@@ -1,5 +1,3 @@
-import { Colors } from './colors';
-
 export const Spacing = {
   xxs: 4,
   xs: 8,
@@ -16,8 +14,8 @@ export const Spacing = {
 export const BorderRadius = {
   xs: 6,
   sm: 10,
-  md: 16,
-  lg: 24,
+  md: 14,
+  lg: 20,
   pill: 50,
   circle: 999,
 };
@@ -26,23 +24,23 @@ export const Layout = {
   topSectionHeight: 220,
   circleLg: 56,
   circleSm: 36,
-  tabBarHeight: 64,
+  tabBarHeight: 60,
 };
 
-// Android uses elevation; iOS uses shadow*
+// Keep shadows very subtle and neutral (avoid colored glow shadows).
 export const Shadows = {
   card: {
-    shadowColor: Colors.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 12,
-    elevation: 6,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 1,
   },
   subtle: {
-    shadowColor: Colors.textDark,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 6,
-    elevation: 2,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.03,
+    shadowRadius: 2,
+    elevation: 0,
   },
 };
