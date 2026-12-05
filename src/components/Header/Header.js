@@ -1,6 +1,7 @@
 import React from 'react';
 import { Platform, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
-import { BorderRadius, Colors, Layout, Spacing, Typography } from '../../theme';
+import { Ionicons } from '@expo/vector-icons';
+import { BorderRadius, Colors, Spacing, Typography } from '../../theme';
 
 const ANDROID_TOP_INSET = Platform.OS === 'android' ? StatusBar.currentHeight || 0 : 0;
 
@@ -10,13 +11,14 @@ export default function Header({
   onBackPress,
   rightLabel,
   onRightPress,
+  rightElement,
   children,
   style,
 }) {
   return (
     <View style={[styles.container, style]}>
       <View style={styles.topRow}>
-        <View style={styles.sideSlot}>
+        <View style={styles.leftArea}>
           {onBackPress ? (
             <Pressable
               onPress={onBackPress}
@@ -25,23 +27,25 @@ export default function Header({
               accessibilityLabel="Go back"
               style={({ pressed }) => [styles.iconButton, pressed && styles.iconPressed]}
             >
-              <Text style={styles.iconText}>←</Text>
+              <Ionicons name="arrow-back" size={20} color={Colors.textDark} />
             </Pressable>
           ) : null}
-        </View>
 
-        <View style={styles.titleBox}>
-          <Text style={styles.title} numberOfLines={1}>
-            {title}
-          </Text>
-          {subtitle ? (
-            <Text style={styles.subtitle} numberOfLines={1}>
-              {subtitle}
+          <View style={styles.titleBox}>
+            <Text style={styles.title} numberOfLines={1}>
+              {title}
             </Text>
-          ) : null}
+            {subtitle ? (
+              <Text style={styles.subtitle} numberOfLines={1}>
+                {subtitle}
+              </Text>
+            ) : null}
+          </View>
         </View>
 
-        <View style={styles.sideSlot}>
+        <View style={styles.rightArea}>
+          {rightElement ? rightElement : null}
+
           {rightLabel && onRightPress ? (
             <Pressable
               onPress={onRightPress}
@@ -50,7 +54,11 @@ export default function Header({
               accessibilityLabel={rightLabel}
               style={({ pressed }) => [styles.iconButton, pressed && styles.iconPressed]}
             >
-              <Text style={styles.iconText}>{rightLabel}</Text>
+              {rightLabel === '?' ? (
+                <Ionicons name="help-circle-outline" size={22} color={Colors.textDark} />
+              ) : (
+                <Text style={styles.iconText}>{rightLabel}</Text>
+              )}
             </Pressable>
           ) : null}
         </View>
@@ -63,61 +71,62 @@ export default function Header({
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: Colors.bgDark,
-    paddingTop: ANDROID_TOP_INSET + Spacing.md,
+    backgroundColor: Colors.bgCard,
+    paddingTop: ANDROID_TOP_INSET + Spacing.sm,
     paddingHorizontal: Spacing.screenH,
-    paddingBottom: Spacing.xl,
-    borderBottomLeftRadius: BorderRadius.lg,
-    borderBottomRightRadius: BorderRadius.lg,
+    paddingBottom: Spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: Layout.circleSm,
+    minHeight: 40,
+    gap: Spacing.sm,
   },
-  sideSlot: {
-    width: Layout.circleSm,
+  leftArea: {
+    flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: Spacing.xs,
+  },
+  rightArea: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
   },
   iconButton: {
-    width: Layout.circleSm,
-    height: Layout.circleSm,
+    width: 36,
+    height: 36,
     borderRadius: BorderRadius.circle,
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.35)',
+    backgroundColor: Colors.bgInput,
     alignItems: 'center',
     justifyContent: 'center',
   },
   iconPressed: {
-    backgroundColor: 'rgba(255, 255, 255, 0.28)',
+    opacity: 0.7,
   },
   iconText: {
-    color: Colors.textWhite,
+    color: Colors.textDark,
     fontSize: Typography.size.md,
     fontWeight: Typography.weight.semi,
   },
   titleBox: {
     flex: 1,
-    alignItems: 'center',
-    paddingHorizontal: Spacing.xs,
   },
   title: {
-    color: Colors.textWhite,
+    color: Colors.textDark,
     fontSize: Typography.size.lg,
-    fontWeight: Typography.weight.semi,
+    fontWeight: Typography.weight.bold,
     letterSpacing: Typography.letterSpacing.tight,
-    textAlign: 'center',
   },
   subtitle: {
-    color: Colors.primaryLight,
+    color: Colors.textMuted,
     fontSize: Typography.size.sm,
-    marginTop: 2,
-    textAlign: 'center',
+    marginTop: 1,
   },
   body: {
-    marginTop: Spacing.md,
+    marginTop: Spacing.xs,
   },
 });

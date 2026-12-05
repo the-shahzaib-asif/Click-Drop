@@ -9,7 +9,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <Provider store={store}>
-        <StatusBar style="light" />
+        <StatusBar style="dark" />
         <AppNavigator />
       </Provider>
     </SafeAreaProvider>
