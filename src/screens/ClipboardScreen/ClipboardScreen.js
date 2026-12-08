@@ -84,7 +84,7 @@ export default function ClipboardScreen() {
         // Browser denied permission; fall back to friendly notice below.
       }
     }
-    showBriefFeedback('Type or press Ctrl+V (Android paste adds in Phase 6)');
+    showBriefFeedback('Type text above or press Ctrl+V to paste');
   }
 
   function handleCopyText() {

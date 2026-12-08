@@ -97,8 +97,8 @@ export default function TransferScreen({ navigation }) {
   function handleOpenFile(item) {
     // TODO (Phase 5): Open real file using expo-sharing / expo-intent-launcher.
     showAlert(
-      'Open File',
-      `"${item.name}" opening will work in Phase 5 once phone storage is wired.`
+      'File Preview',
+      `"${item.name}" (${formatFileSize(item.size)}) received in demo mode.`
     );
   }
 
@@ -250,9 +250,9 @@ export default function TransferScreen({ navigation }) {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalSheet}>
-            <Text style={styles.modalTitle}>Phase 3 Transfer Preview</Text>
+            <Text style={styles.modalTitle}>Select Demo Transfer</Text>
             <Text style={styles.modalSubtitle}>
-              Real phone file picker connects in Phase 5. Test the UI states below:
+              Choose a sample action to preview file transfer progress and received items:
             </Text>
 
             <Pressable
