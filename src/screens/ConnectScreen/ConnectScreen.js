@@ -1,23 +1,47 @@
 import React, { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useDispatch, useSelector } from 'react-redux';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useSelector } from 'react-redux';
+import { LinearGradient } from 'expo-linear-gradient';
 import QRCode from 'react-native-qrcode-svg';
 import { Ionicons } from '@expo/vector-icons';
-import { Header, PrimaryButton, StatusBadge } from '../../components';
+import { Header, IconBadge, PulseHero, SectionCard, StatusBadge } from '../../components';
 import { CONNECTION_STATUS, SERVER_CONFIG } from '../../config/constants';
-import { resetSession, setConnected, startWaiting } from '../../slices/session/sessionSlice';
+import { useServer } from '../../hooks/useLocalServer';
 import { BorderRadius, Colors, Shadows, Spacing, Typography } from '../../theme';
 
+const FEATURES = [
+  { icon: 'wifi', label: 'Offline WiFi', color: Colors.primary, bg: Colors.primaryLight },
+  { icon: 'shield-checkmark', label: '6-Digit PIN', color: Colors.success, bg: Colors.successBg },
+  { icon: 'flash', label: '64 KB Stream', color: Colors.video, bg: Colors.videoBg },
+];
+
 export default function ConnectScreen({ navigation }) {
-  const dispatch = useDispatch();
   const session = useSelector((state) => state.session);
+  const {
+    isFallbackIp,
+    isStarting,
+    startServer,
+    stopServer,
+    refreshIp,
+    copyToPhoneClipboard,
+  } = useServer();
+
   const [copied, setCopied] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
 
   const isWaiting = session.status === CONNECTION_STATUS.WAITING;
-  const ipAddress = session.ipAddress || '192.168.43.1';
+  const isError = session.status === CONNECTION_STATUS.ERROR;
+  const ipAddress = session.ipAddress || SERVER_CONFIG.DEFAULT_HOTSPOT_IP;
   const port = session.port || SERVER_CONFIG.PORT;
-  const pin = session.pin || '482910';
+  const pin = session.pin || '------';
   const serverUrl = `http://${ipAddress}:${port}`;
   const pinDigits = pin.split('');
 
@@ -25,37 +49,18 @@ export default function ConnectScreen({ navigation }) {
     navigation.navigate('HowItWorks');
   }
 
-  function handleStartSharing() {
-    // Phase 3 preview values; Phase 4 replaces these with the real phone WiFi IP and random PIN.
-    dispatch(
-      startWaiting({
-        ipAddress: '192.168.43.1',
-        port: SERVER_CONFIG.PORT,
-        pin: '482910',
-      })
-    );
-  }
-
-  function handleStopSharing() {
-    setCopied(false);
-    setShowQrModal(false);
-    dispatch(resetSession());
-  }
-
-  function handleCopyUrl() {
-    // Update UI feedback immediately so it always responds cleanly on Web and Android.
+  async function handleCopyUrl() {
+    await copyToPhoneClipboard(serverUrl);
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
-
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(serverUrl).catch(() => {});
-    }
   }
 
-  function handlePreviewConnect() {
-    // TODO (Phase 4): Remove preview link when real laptop pairing handles navigation.
-    dispatch(setConnected({ deviceName: 'Laptop (Preview)' }));
-    navigation.replace('MainTabs');
+  async function handleShareUrl() {
+    try {
+      await Share.share({
+        message: `Open Click & Drop on your browser:\n${serverUrl}\nPIN: ${pin}`,
+      });
+    } catch (e) {}
   }
 
   return (
@@ -63,7 +68,7 @@ export default function ConnectScreen({ navigation }) {
       <Header
         title="Click & Drop"
         showBrandIcon
-        rightElement={isWaiting ? <StatusBadge status="waiting" label="Waiting" /> : null}
+        rightElement={isWaiting ? <StatusBadge status="waiting" label="Live" /> : null}
         rightLabel="?"
         onRightPress={handleOpenHelp}
       />
@@ -74,56 +79,108 @@ export default function ConnectScreen({ navigation }) {
         showsVerticalScrollIndicator={false}
       >
         {!isWaiting ? (
-          /* Resting Home Screen: Clean Google Quick Share style (no QR / PIN clutter) */
-          <View style={styles.readyContainer}>
-            <View style={styles.heroCard}>
-              <View style={styles.ringOuter}>
-                <View style={styles.ringInner}>
-                  <View style={styles.ringCore}>
-                    <Ionicons name="laptop-outline" size={30} color={Colors.textWhite} />
-                  </View>
-                </View>
-              </View>
+          /* Eye-catching resting home screen with royal-blue gradient hero */
+          <View style={styles.stack}>
+            <LinearGradient
+              colors={[Colors.heroStart, Colors.heroMid, Colors.heroEnd]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.heroCard}
+            >
+              <PulseHero icon="laptop-outline" active={false} />
 
-              <Text style={styles.heroTitle}>Share with your laptop</Text>
+              <Text style={styles.heroTitle}>Share with any browser</Text>
               <Text style={styles.heroSubtitle}>
-                Send files and sync clipboard over WiFi or Phone Hotspot. No internet needed.
+                Send files and sync clipboard directly over WiFi or Phone Hotspot. No internet needed.
               </Text>
 
-              <PrimaryButton
-                title="Start Sharing"
-                onPress={handleStartSharing}
-                fullWidth
-                style={styles.startButton}
-              />
+              {isError && session.error ? (
+                <View style={styles.errorPill}>
+                  <Ionicons name="alert-circle" size={16} color="#FECACA" />
+                  <Text style={styles.errorText}>{session.error}</Text>
+                </View>
+              ) : null}
+
+              <Pressable
+                onPress={startServer}
+                disabled={isStarting}
+                style={({ pressed }) => [
+                  styles.heroButton,
+                  pressed && styles.pressed,
+                  isStarting && styles.disabled,
+                ]}
+              >
+                <Ionicons name="radio" size={18} color={Colors.primary} />
+                <Text style={styles.heroButtonText}>
+                  {isStarting ? 'Starting Server...' : 'Start Sharing'}
+                </Text>
+              </Pressable>
+            </LinearGradient>
+
+            {/* Compact 3-tile feature strip */}
+            <View style={styles.featureRow}>
+              {FEATURES.map((item) => (
+                <View key={item.label} style={styles.featureTile}>
+                  <IconBadge
+                    name={item.icon}
+                    size={36}
+                    iconSize={18}
+                    color={item.color}
+                    bgColor={item.bg}
+                  />
+                  <Text style={styles.featureLabel}>{item.label}</Text>
+                </View>
+              ))}
             </View>
 
+            {/* Guide shortcut card */}
             <Pressable
               onPress={handleOpenHelp}
-              style={({ pressed }) => [styles.guideRow, pressed && styles.rowPressed]}
+              style={({ pressed }) => [styles.guideCard, pressed && styles.rowPressed]}
             >
-              <View style={styles.guideIcon}>
-                <Ionicons name="wifi-outline" size={20} color={Colors.primary} />
-              </View>
-              <View style={styles.guideTextBox}>
+              <IconBadge name="wifi" size={40} iconSize={20} />
+              <View style={styles.guideBody}>
                 <Text style={styles.guideTitle}>How to connect</Text>
-                <Text style={styles.guideSubtitle}>Phone Hotspot recommended for speed</Text>
+                <Text style={styles.guideSub}>Phone Hotspot gives maximum speed</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
             </Pressable>
           </View>
         ) : (
-          /* Active Pairing View: Only shown after tapping "Start Sharing" */
-          <View style={styles.waitingContainer}>
-            <View style={styles.waitingBanner}>
-              <Text style={styles.waitingHeading}>Waiting for laptop</Text>
-              <Text style={styles.waitingSubtext}>
-                Open the address below in your laptop browser and enter the PIN.
-              </Text>
-            </View>
+          /* Active pairing dashboard shown once local TCP server starts */
+          <View style={styles.stack}>
+            <LinearGradient
+              colors={[Colors.heroStart, Colors.heroEnd]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.liveBanner}
+            >
+              <View style={styles.liveLeft}>
+                <PulseHero icon="wifi" active color={Colors.textWhite} />
+              </View>
+              <View style={styles.liveTextBox}>
+                <Text style={styles.liveTitle}>Waiting for laptop</Text>
+                <Text style={styles.liveSub}>
+                  Listening on port {port} · 1 device max
+                </Text>
+                <Pressable onPress={refreshIp} style={styles.refreshBtn}>
+                  <Ionicons name="refresh" size={14} color={Colors.textWhite} />
+                  <Text style={styles.refreshText}>Refresh IP</Text>
+                </Pressable>
+              </View>
+            </LinearGradient>
 
-            <View style={styles.pairingCard}>
-              <View style={styles.pairingRow}>
+            {isFallbackIp ? (
+              <View style={styles.ipNotice}>
+                <Ionicons name="information-circle" size={18} color={Colors.warning} />
+                <Text style={styles.ipNoticeText}>
+                  If using Phone Hotspot, 192.168.43.1 usually works. Connect WiFi and tap Refresh IP for your router address.
+                </Text>
+              </View>
+            ) : null}
+
+            <SectionCard>
+              <View style={styles.addressRow}>
                 <View style={styles.addressBox}>
                   <Text style={styles.fieldLabel}>1. OPEN IN BROWSER</Text>
                   <Text style={styles.urlText} selectable>
@@ -131,28 +188,37 @@ export default function ConnectScreen({ navigation }) {
                   </Text>
                 </View>
 
-                <Pressable
-                  onPress={handleCopyUrl}
-                  style={({ pressed }) => [
-                    styles.copyChip,
-                    copied && styles.copyChipDone,
-                    pressed && styles.chipPressed,
-                  ]}
-                >
-                  <Ionicons
-                    name={copied ? 'checkmark-outline' : 'copy-outline'}
-                    size={16}
-                    color={copied ? Colors.success : Colors.primary}
-                  />
-                  <Text style={[styles.copyText, copied && styles.copyTextDone]}>
-                    {copied ? 'Copied' : 'Copy'}
-                  </Text>
-                </Pressable>
+                <View style={styles.urlActions}>
+                  <Pressable
+                    onPress={handleCopyUrl}
+                    style={({ pressed }) => [
+                      styles.iconChip,
+                      copied && styles.iconChipDone,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Ionicons
+                      name={copied ? 'checkmark' : 'copy-outline'}
+                      size={16}
+                      color={copied ? Colors.success : Colors.primary}
+                    />
+                    <Text style={[styles.iconChipText, copied && styles.doneText]}>
+                      {copied ? 'Copied' : 'Copy'}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={handleShareUrl}
+                    style={({ pressed }) => [styles.shareIconBtn, pressed && styles.pressed]}
+                  >
+                    <Ionicons name="share-outline" size={17} color={Colors.primary} />
+                  </Pressable>
+                </View>
               </View>
 
               <View style={styles.divider} />
 
-              <View style={styles.pinSection}>
+              <View style={styles.pinWrap}>
                 <Text style={styles.fieldLabel}>2. ENTER 6-DIGIT PIN</Text>
                 <View style={styles.pinRow}>
                   {pinDigits.map((digit, index) => (
@@ -165,39 +231,31 @@ export default function ConnectScreen({ navigation }) {
                   ))}
                 </View>
               </View>
-            </View>
+            </SectionCard>
 
-            {/* Secondary actions: Optional QR modal + Stop */}
+            {/* Optional QR button (great for phone-to-phone) + Stop Server */}
             <View style={styles.actionRow}>
               <Pressable
                 onPress={() => setShowQrModal(true)}
-                style={({ pressed }) => [styles.tonalButton, pressed && styles.chipPressed]}
+                style={({ pressed }) => [styles.qrBtn, pressed && styles.pressed]}
               >
                 <Ionicons name="qr-code-outline" size={18} color={Colors.primary} />
-                <Text style={styles.tonalButtonText}>Show QR</Text>
+                <Text style={styles.qrBtnText}>Show QR</Text>
               </Pressable>
 
               <Pressable
-                onPress={handleStopSharing}
-                style={({ pressed }) => [styles.stopButton, pressed && styles.chipPressed]}
+                onPress={stopServer}
+                style={({ pressed }) => [styles.stopBtn, pressed && styles.pressed]}
               >
-                <Ionicons name="close-circle-outline" size={18} color={Colors.textMuted} />
-                <Text style={styles.stopButtonText}>Stop</Text>
+                <Ionicons name="stop-circle-outline" size={18} color={Colors.danger} />
+                <Text style={styles.stopBtnText}>Stop Server</Text>
               </Pressable>
             </View>
-
-            {/* Temporary Phase 3 preview chip */}
-            <Pressable
-              onPress={handlePreviewConnect}
-              style={({ pressed }) => [styles.previewChip, pressed && styles.chipPressed]}
-            >
-              <Text style={styles.previewChipText}>Preview Connected Workspace →</Text>
-            </Pressable>
           </View>
         )}
       </ScrollView>
 
-      {/* Optional QR Code Modal (only opens when user taps "Show QR") */}
+      {/* Optional QR Code Modal for Phone-to-Phone scanning */}
       <Modal
         visible={showQrModal}
         transparent
@@ -207,10 +265,10 @@ export default function ConnectScreen({ navigation }) {
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Scan QR Code</Text>
+              <Text style={styles.modalTitle}>Scan to Open</Text>
               <Pressable
                 onPress={() => setShowQrModal(false)}
-                style={({ pressed }) => [styles.closeModalBtn, pressed && styles.chipPressed]}
+                style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
               >
                 <Ionicons name="close" size={20} color={Colors.textDark} />
               </Pressable>
@@ -219,13 +277,14 @@ export default function ConnectScreen({ navigation }) {
             <View style={styles.qrFrame}>
               <QRCode
                 value={serverUrl}
-                size={190}
+                size={196}
                 color={Colors.textDark}
                 backgroundColor={Colors.bgCard}
               />
             </View>
 
             <Text style={styles.modalUrl}>{serverUrl}</Text>
+            <Text style={styles.modalPin}>PIN: {pin}</Text>
           </View>
         </View>
       </Modal>
@@ -234,78 +293,88 @@ export default function ConnectScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: Colors.bgLight,
-  },
-  scroll: {
-    flex: 1,
-  },
+  screen: { flex: 1, backgroundColor: Colors.bgLight },
+  scroll: { flex: 1 },
   content: {
     flexGrow: 1,
     paddingHorizontal: Spacing.screenH,
-    paddingTop: Spacing.lg,
+    paddingTop: Spacing.md,
     paddingBottom: Spacing.xxl,
   },
-  readyContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    gap: Spacing.md,
-  },
+  stack: { gap: Spacing.md },
   heroCard: {
-    backgroundColor: Colors.bgCard,
-    borderRadius: BorderRadius.lg,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    borderRadius: BorderRadius.xl,
     paddingVertical: Spacing.xl,
     paddingHorizontal: Spacing.lg,
     alignItems: 'center',
-    ...Shadows.card,
-  },
-  ringOuter: {
-    width: 124,
-    height: 124,
-    borderRadius: 62,
-    backgroundColor: Colors.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.lg,
-  },
-  ringInner: {
-    width: 90,
-    height: 90,
-    borderRadius: 45,
-    backgroundColor: '#D2E3FC',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  ringCore: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
+    ...Shadows.hero,
   },
   heroTitle: {
     fontSize: Typography.size.xl,
     fontWeight: Typography.weight.bold,
+    color: Colors.textWhite,
+    textAlign: 'center',
+    marginTop: Spacing.sm,
+  },
+  heroSubtitle: {
+    fontSize: Typography.size.sm,
+    lineHeight: Typography.lineHeight.base,
+    color: 'rgba(255,255,255,0.85)',
+    textAlign: 'center',
+    marginTop: Spacing.xs,
+    marginBottom: Spacing.lg,
+    maxWidth: 280,
+  },
+  errorPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(185, 28, 28, 0.35)',
+    borderRadius: BorderRadius.sm,
+    paddingVertical: 8,
+    paddingHorizontal: Spacing.sm,
+    marginBottom: Spacing.md,
+  },
+  errorText: {
+    color: '#FEE2E2',
+    fontSize: Typography.size.xs,
+    fontWeight: Typography.weight.medium,
+  },
+  heroButton: {
+    width: '100%',
+    height: 52,
+    borderRadius: BorderRadius.pill,
+    backgroundColor: Colors.bgCard,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  heroButtonText: {
+    fontSize: Typography.size.md,
+    fontWeight: Typography.weight.bold,
+    color: Colors.primary,
+  },
+  featureRow: { flexDirection: 'row', gap: Spacing.xs },
+  featureTile: {
+    flex: 1,
+    backgroundColor: Colors.bgCard,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.xs,
+    alignItems: 'center',
+    gap: Spacing.xs,
+    ...Shadows.subtle,
+  },
+  featureLabel: {
+    fontSize: Typography.size.xs,
+    fontWeight: Typography.weight.semi,
     color: Colors.textDark,
     textAlign: 'center',
   },
-  heroSubtitle: {
-    fontSize: Typography.size.base,
-    lineHeight: Typography.lineHeight.base,
-    color: Colors.textMuted,
-    textAlign: 'center',
-    marginTop: Spacing.xs,
-    marginBottom: Spacing.xl,
-    maxWidth: 280,
-  },
-  startButton: {
-    minHeight: 50,
-  },
-  guideRow: {
+  guideCard: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: Colors.bgCard,
@@ -314,182 +383,169 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     padding: Spacing.md,
     gap: Spacing.sm,
-    ...Shadows.subtle,
+    ...Shadows.card,
   },
-  rowPressed: {
-    backgroundColor: Colors.bgInput,
-  },
-  guideIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: Colors.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  guideTextBox: {
-    flex: 1,
-  },
+  guideBody: { flex: 1 },
   guideTitle: {
     fontSize: Typography.size.base,
-    fontWeight: Typography.weight.semi,
+    fontWeight: Typography.weight.bold,
     color: Colors.textDark,
   },
-  guideSubtitle: {
+  guideSub: {
     fontSize: Typography.size.xs,
     color: Colors.textMuted,
     marginTop: 2,
   },
-  waitingContainer: {
-    gap: Spacing.md,
+  rowPressed: { backgroundColor: Colors.bgInput },
+  liveBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: BorderRadius.lg,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.md,
+    gap: Spacing.sm,
+    ...Shadows.hero,
   },
-  waitingBanner: {
-    paddingHorizontal: Spacing.xxs,
-  },
-  waitingHeading: {
-    fontSize: Typography.size.xl,
+  liveLeft: { width: 92, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  liveTextBox: { flex: 1 },
+  liveTitle: {
+    fontSize: Typography.size.lg,
     fontWeight: Typography.weight.bold,
-    color: Colors.textDark,
+    color: Colors.textWhite,
   },
-  waitingSubtext: {
-    fontSize: Typography.size.sm,
-    lineHeight: Typography.lineHeight.base,
-    color: Colors.textMuted,
-    marginTop: Spacing.xxs,
+  liveSub: {
+    fontSize: Typography.size.xs,
+    color: 'rgba(255,255,255,0.82)',
+    marginTop: 2,
   },
-  pairingCard: {
-    backgroundColor: Colors.bgCard,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    ...Shadows.card,
+  refreshBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 4,
+    marginTop: Spacing.xs,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: BorderRadius.pill,
+    backgroundColor: 'rgba(255,255,255,0.18)',
   },
-  pairingRow: {
+  refreshText: {
+    color: Colors.textWhite,
+    fontSize: Typography.size.xs,
+    fontWeight: Typography.weight.semi,
+  },
+  ipNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    backgroundColor: Colors.warningBg,
+    borderRadius: BorderRadius.sm,
+    padding: Spacing.sm,
+  },
+  ipNoticeText: {
+    flex: 1,
+    fontSize: Typography.size.xs,
+    lineHeight: 17,
+    color: Colors.warning,
+  },
+  addressRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: Spacing.md,
-    gap: Spacing.sm,
+    gap: Spacing.xs,
   },
-  addressBox: {
-    flex: 1,
-  },
+  addressBox: { flex: 1 },
   fieldLabel: {
     fontSize: 11,
-    fontWeight: Typography.weight.semi,
+    fontWeight: Typography.weight.bold,
     color: Colors.textMuted,
     letterSpacing: 0.6,
     marginBottom: 6,
   },
   urlText: {
     fontSize: Typography.size.md,
-    fontWeight: Typography.weight.semi,
+    fontWeight: Typography.weight.bold,
     color: Colors.textDark,
   },
-  copyChip: {
+  urlActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  iconChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
     backgroundColor: Colors.primaryLight,
     borderRadius: BorderRadius.pill,
     paddingVertical: 8,
     paddingHorizontal: Spacing.sm,
   },
-  copyChipDone: {
-    backgroundColor: Colors.successBg,
-  },
-  copyText: {
-    fontSize: Typography.size.sm,
-    fontWeight: Typography.weight.semi,
+  iconChipDone: { backgroundColor: Colors.successBg },
+  iconChipText: {
+    fontSize: Typography.size.xs,
+    fontWeight: Typography.weight.bold,
     color: Colors.primary,
   },
-  copyTextDone: {
-    color: Colors.success,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: Colors.border,
-    marginHorizontal: Spacing.md,
-  },
-  pinSection: {
-    padding: Spacing.md,
-  },
-  pinRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 2,
-  },
-  pinBox: {
-    flex: 1,
-    height: 48,
-    marginHorizontal: 3,
-    borderRadius: BorderRadius.xs,
-    backgroundColor: Colors.bgInput,
+  doneText: { color: Colors.success },
+  shareIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: Colors.primaryLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pinGap: {
-    marginRight: 10,
+  divider: { height: 1, backgroundColor: Colors.border, marginVertical: Spacing.md },
+  pinWrap: { width: '100%' },
+  pinRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  pinBox: {
+    flex: 1,
+    height: 50,
+    marginHorizontal: 3,
+    borderRadius: BorderRadius.sm,
+    borderWidth: 1.5,
+    borderColor: '#BFDBFE',
+    backgroundColor: Colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
+  pinGap: { marginRight: 10 },
   pinDigit: {
     fontSize: Typography.size.xl,
     fontWeight: Typography.weight.bold,
     fontFamily: Typography.fontFamily.mono,
-    color: Colors.primary,
+    color: Colors.primaryDark,
   },
-  actionRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  tonalButton: {
+  actionRow: { flexDirection: 'row', gap: Spacing.sm },
+  qrBtn: {
     flex: 1,
-    height: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
+    height: 46,
+    borderRadius: BorderRadius.pill,
     backgroundColor: Colors.primaryLight,
-    borderRadius: BorderRadius.pill,
-  },
-  tonalButtonText: {
-    fontSize: Typography.size.base,
-    fontWeight: Typography.weight.semi,
-    color: Colors.primary,
-  },
-  stopButton: {
-    flex: 1,
-    height: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: Colors.bgCard,
-    borderWidth: 1,
-    borderColor: Colors.borderStrong,
-    borderRadius: BorderRadius.pill,
   },
-  stopButtonText: {
+  qrBtnText: {
     fontSize: Typography.size.base,
-    fontWeight: Typography.weight.semi,
-    color: Colors.textMuted,
-  },
-  chipPressed: {
-    opacity: 0.72,
-  },
-  previewChip: {
-    alignSelf: 'center',
-    marginTop: Spacing.sm,
-    paddingVertical: Spacing.xs,
-    paddingHorizontal: Spacing.md,
-    borderRadius: BorderRadius.pill,
-    backgroundColor: Colors.bgInput,
-  },
-  previewChipText: {
-    fontSize: Typography.size.sm,
-    fontWeight: Typography.weight.semi,
+    fontWeight: Typography.weight.bold,
     color: Colors.primary,
   },
+  stopBtn: {
+    flex: 1,
+    height: 46,
+    borderRadius: BorderRadius.pill,
+    backgroundColor: Colors.dangerBg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  stopBtnText: {
+    fontSize: Typography.size.base,
+    fontWeight: Typography.weight.bold,
+    color: Colors.danger,
+  },
+  pressed: { opacity: 0.75 },
+  disabled: { opacity: 0.6 },
   modalOverlay: {
     flex: 1,
     backgroundColor: Colors.overlay,
@@ -499,9 +555,9 @@ const styles = StyleSheet.create({
   },
   modalCard: {
     width: '100%',
-    maxWidth: 320,
+    maxWidth: 330,
     backgroundColor: Colors.bgCard,
-    borderRadius: BorderRadius.lg,
+    borderRadius: BorderRadius.xl,
     padding: Spacing.lg,
     alignItems: 'center',
   },
@@ -513,14 +569,14 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   modalTitle: {
-    fontSize: Typography.size.md,
+    fontSize: Typography.size.lg,
     fontWeight: Typography.weight.bold,
     color: Colors.textDark,
   },
-  closeModalBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+  closeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: Colors.bgInput,
     alignItems: 'center',
     justifyContent: 'center',
@@ -533,9 +589,15 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.bgCard,
   },
   modalUrl: {
-    fontSize: Typography.size.sm,
-    fontWeight: Typography.weight.medium,
-    color: Colors.textMuted,
+    fontSize: Typography.size.base,
+    fontWeight: Typography.weight.bold,
+    color: Colors.textDark,
     marginTop: Spacing.md,
+  },
+  modalPin: {
+    fontSize: Typography.size.sm,
+    fontWeight: Typography.weight.semi,
+    color: Colors.primary,
+    marginTop: 4,
   },
 });
