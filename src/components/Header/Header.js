@@ -1,9 +1,8 @@
 import React from 'react';
-import { Image, Platform, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Spacing, Typography } from '../../theme';
-
-const ANDROID_TOP_INSET = Platform.OS === 'android' ? StatusBar.currentHeight || 0 : 0;
 
 // Prevent Web aria-hidden focus warning when navigating away from a pressed button.
 function blurButtonOnWeb() {
@@ -26,6 +25,8 @@ export default function Header({
   children,
   style,
 }) {
+  const insets = useSafeAreaInsets();
+
   function handleBack() {
     blurButtonOnWeb();
     if (onBackPress) {
@@ -41,7 +42,7 @@ export default function Header({
   }
 
   return (
-    <View style={[styles.container, style]}>
+    <View style={[styles.container, { paddingTop: insets.top + Spacing.sm }, style]}>
       <View style={styles.topRow}>
         <View style={styles.leftArea}>
           {onBackPress ? (
@@ -104,7 +105,6 @@ export default function Header({
 const styles = StyleSheet.create({
   container: {
     backgroundColor: Colors.bgCard,
-    paddingTop: ANDROID_TOP_INSET + Spacing.sm,
     paddingHorizontal: Spacing.screenH,
     paddingBottom: Spacing.sm,
     borderBottomWidth: 1,
