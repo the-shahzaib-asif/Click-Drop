@@ -9,15 +9,24 @@
     "splash": {
       "image": "./src/assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#1A73E8"
+      "backgroundColor": "#1040B8"
     },
     "android": {
+      "package": "com.shahzaib.clickanddrop",
+      "permissions": [
+        "INTERNET",
+        "ACCESS_NETWORK_STATE",
+        "ACCESS_WIFI_STATE"
+      ],
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#1040B8",
         "foregroundImage": "./src/assets/android-icon-foreground.png",
         "backgroundImage": "./src/assets/android-icon-background.png",
         "monochromeImage": "./src/assets/android-icon-monochrome.png"
       }
-    }
+    },
+    "plugins": [
+      "expo-sharing"
+    ]
   }
 }
