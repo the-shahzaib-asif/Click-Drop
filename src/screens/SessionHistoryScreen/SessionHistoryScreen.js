@@ -1,20 +1,32 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useDispatch, useSelector } from 'react-redux';
-import { Ionicons } from '@expo/vector-icons';
-import { Header, StatusBadge } from '../../components';
+import {
+  EmptyState,
+  Header,
+  IconBadge,
+  SectionCard,
+  StatusBadge,
+} from '../../components';
 import {
   CONNECTION_STATUS,
   TRANSFER_DIRECTION,
   TRANSFER_STATUS,
 } from '../../config/constants';
+import { useServer } from '../../hooks/useLocalServer';
 import { clearTransfers } from '../../slices/transfer/transferSlice';
 import { showConfirm } from '../../utils/alerts';
-import { formatFileSize, formatTime } from '../../utils/formatters';
+import { formatFileSize, formatTime, getFileVisual } from '../../utils/formatters';
 import { BorderRadius, Colors, Shadows, Spacing, Typography } from '../../theme';
 
-// Return a simple label and color for each transfer status.
-function getStatusDetails(status) {
+const FILTERS = [
+  { key: 'all', label: 'All' },
+  { key: TRANSFER_DIRECTION.SENT, label: 'Sent' },
+  { key: TRANSFER_DIRECTION.RECEIVED, label: 'Received' },
+];
+
+// Return simple label and colors for each transfer status badge
+function getStatusStyle(status) {
   if (status === TRANSFER_STATUS.COMPLETED) {
     return { label: 'Done', color: Colors.success, bg: Colors.successBg };
   }
@@ -31,29 +43,22 @@ export default function SessionHistoryScreen() {
   const dispatch = useDispatch();
   const sessionStatus = useSelector((state) => state.session.status);
   const items = useSelector((state) => state.transfer.items);
+  const { openFile } = useServer();
 
-  let badgeStatus = 'waiting';
-  if (sessionStatus === CONNECTION_STATUS.CONNECTED) {
-    badgeStatus = 'connected';
-  } else if (
-    sessionStatus === CONNECTION_STATUS.DISCONNECTED ||
-    sessionStatus === CONNECTION_STATUS.ERROR
-  ) {
-    badgeStatus = 'disconnected';
-  }
+  const [filter, setFilter] = useState('all');
 
-  const sentCount = items.filter(
-    (item) => item.direction === TRANSFER_DIRECTION.SENT
-  ).length;
+  const badgeStatus = sessionStatus === CONNECTION_STATUS.CONNECTED ? 'connected' : 'waiting';
+  const sentCount = items.filter((item) => item.direction === TRANSFER_DIRECTION.SENT).length;
   const receivedCount = items.filter(
     (item) => item.direction === TRANSFER_DIRECTION.RECEIVED
   ).length;
+  const totalBytes = items.reduce((sum, item) => sum + (Number(item.size) || 0), 0);
 
-  function handleClearSession() {
-    if (items.length === 0) {
-      return;
-    }
+  const visibleItems =
+    filter === 'all' ? items : items.filter((item) => item.direction === filter);
 
+  function handleClear() {
+    if (items.length === 0) return;
     showConfirm(
       'Clear Session History',
       'Remove all file records from this session?',
@@ -66,7 +71,7 @@ export default function SessionHistoryScreen() {
     <View style={styles.screen}>
       <Header
         title="History"
-        subtitle="Current session only"
+        subtitle="Session activity log"
         rightElement={<StatusBadge status={badgeStatus} />}
       />
 
@@ -75,96 +80,122 @@ export default function SessionHistoryScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* Compact Side-by-Side Stat Cards */}
-        <View style={styles.summaryRow}>
-          <View style={styles.summaryCard}>
-            <View style={styles.sentIconCircle}>
-              <Ionicons name="arrow-up" size={16} color={Colors.primary} />
-            </View>
-            <View>
-              <Text style={styles.summaryNumber}>{sentCount}</Text>
-              <Text style={styles.summaryLabel}>Sent</Text>
-            </View>
+        {/* 3-tile bento summary stats */}
+        <View style={styles.statsRow}>
+          <View style={styles.statCard}>
+            <IconBadge name="arrow-up" size={32} iconSize={16} />
+            <Text style={styles.statNumber}>{sentCount}</Text>
+            <Text style={styles.statLabel}>Sent</Text>
           </View>
 
-          <View style={styles.summaryCard}>
-            <View style={styles.recvIconCircle}>
-              <Ionicons name="arrow-down" size={16} color={Colors.success} />
-            </View>
-            <View>
-              <Text style={styles.summaryNumber}>{receivedCount}</Text>
-              <Text style={styles.summaryLabel}>Received</Text>
-            </View>
+          <View style={styles.statCard}>
+            <IconBadge
+              name="arrow-down"
+              size={32}
+              iconSize={16}
+              color={Colors.success}
+              bgColor={Colors.successBg}
+            />
+            <Text style={styles.statNumber}>{receivedCount}</Text>
+            <Text style={styles.statLabel}>Received</Text>
+          </View>
+
+          <View style={styles.statCard}>
+            <IconBadge
+              name="layers"
+              size={32}
+              iconSize={16}
+              color={Colors.accentCyan}
+              bgColor={Colors.accentCyanLight}
+            />
+            <Text style={styles.statNumberSmall}>{formatFileSize(totalBytes)}</Text>
+            <Text style={styles.statLabel}>Data</Text>
           </View>
         </View>
 
-        {items.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <View style={styles.emptyIconCircle}>
-              <Ionicons name="time-outline" size={24} color={Colors.textMuted} />
-            </View>
-            <Text style={styles.emptyTitle}>No activity yet</Text>
-            <Text style={styles.emptyText}>
-              Sent and received files appear here until you end the session.
-            </Text>
+        {/* Filter chips + Clear all */}
+        <View style={styles.filterBar}>
+          <View style={styles.chipGroup}>
+            {FILTERS.map((entry) => {
+              const active = filter === entry.key;
+              return (
+                <Pressable
+                  key={entry.key}
+                  onPress={() => setFilter(entry.key)}
+                  style={[styles.filterChip, active && styles.filterChipActive]}
+                >
+                  <Text style={[styles.filterText, active && styles.filterTextActive]}>
+                    {entry.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
+
+          {items.length > 0 ? (
+            <Pressable
+              onPress={handleClear}
+              style={({ pressed }) => [styles.clearBtn, pressed && styles.pressed]}
+            >
+              <Text style={styles.clearText}>Clear all</Text>
+            </Pressable>
+          ) : null}
+        </View>
+
+        {visibleItems.length === 0 ? (
+          <EmptyState
+            icon="time-outline"
+            title="No transfers here"
+            message="Files you send or receive during this session appear here automatically."
+          />
         ) : (
-          <View style={styles.listSection}>
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Recent files</Text>
-              <Pressable
-                onPress={handleClearSession}
-                style={({ pressed }) => [styles.clearChip, pressed && styles.pressed]}
-              >
-                <Text style={styles.clearChipText}>Clear all</Text>
-              </Pressable>
-            </View>
+          <SectionCard>
+            {visibleItems.map((item, index) => {
+              const isLast = index === visibleItems.length - 1;
+              const visual = getFileVisual(item.name, item.mimeType);
+              const badge = getStatusStyle(item.status);
+              const dirLabel = item.direction === TRANSFER_DIRECTION.SENT ? 'Sent' : 'Received';
+              const canOpen =
+                item.direction === TRANSFER_DIRECTION.RECEIVED &&
+                item.status === TRANSFER_STATUS.COMPLETED &&
+                item.localUri;
 
-            <View style={styles.listCard}>
-              {items.map((item, index) => {
-                const isLast = index === items.length - 1;
-                const isSent = item.direction === TRANSFER_DIRECTION.SENT;
-                const directionLabel = isSent ? 'Sent' : 'Received';
-                const iconName = isSent ? 'arrow-up' : 'arrow-down';
-                const iconColor = isSent ? Colors.primary : Colors.success;
-                const statusInfo = getStatusDetails(item.status);
-
-                return (
-                  <View key={item.id}>
-                    <View style={styles.historyRow}>
-                      <View
-                        style={[
-                          styles.rowIconCircle,
-                          isSent ? styles.sentIconCircle : styles.recvIconCircle,
-                        ]}
-                      >
-                        <Ionicons name={iconName} size={16} color={iconColor} />
-                      </View>
-
-                      <View style={styles.itemInfo}>
-                        <Text style={styles.itemName} numberOfLines={1}>
-                          {item.name}
-                        </Text>
-                        <Text style={styles.itemMeta}>
-                          {formatFileSize(item.size)} · {directionLabel} ·{' '}
-                          {formatTime(item.createdAt)}
-                        </Text>
-                      </View>
-
-                      <View
-                        style={[styles.statusPill, { backgroundColor: statusInfo.bg }]}
-                      >
-                        <Text style={[styles.statusText, { color: statusInfo.color }]}>
-                          {statusInfo.label}
-                        </Text>
-                      </View>
+              return (
+                <View key={item.id}>
+                  <Pressable
+                    onPress={canOpen ? () => openFile(item) : undefined}
+                    style={({ pressed }) => [
+                      styles.row,
+                      canOpen && pressed && styles.pressed,
+                    ]}
+                  >
+                    <IconBadge
+                      name={visual.icon}
+                      size={40}
+                      iconSize={19}
+                      color={visual.color}
+                      bgColor={visual.bg}
+                      radius={12}
+                    />
+                    <View style={styles.itemInfo}>
+                      <Text style={styles.itemName} numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      <Text style={styles.itemMeta}>
+                        {formatFileSize(item.size)} · {dirLabel} · {formatTime(item.createdAt)}
+                      </Text>
                     </View>
-                    {!isLast ? <View style={styles.divider} /> : null}
-                  </View>
-                );
-              })}
-            </View>
-          </View>
+                    <View style={[styles.statusPill, { backgroundColor: badge.bg }]}>
+                      <Text style={[styles.statusText, { color: badge.color }]}>
+                        {badge.label}
+                      </Text>
+                    </View>
+                  </Pressable>
+                  {!isLast ? <View style={styles.divider} /> : null}
+                </View>
+              );
+            })}
+          </SectionCard>
         )}
       </ScrollView>
     </View>
@@ -172,142 +203,76 @@ export default function SessionHistoryScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: Colors.bgLight,
-  },
-  scroll: {
-    flex: 1,
-  },
+  screen: { flex: 1, backgroundColor: Colors.bgLight },
+  scroll: { flex: 1 },
   content: {
     paddingHorizontal: Spacing.screenH,
     paddingTop: Spacing.md,
     paddingBottom: Spacing.xxl,
+    gap: Spacing.md,
   },
-  summaryRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    marginBottom: Spacing.lg,
-  },
-  summaryCard: {
+  statsRow: { flexDirection: 'row', gap: Spacing.xs },
+  statCard: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
     backgroundColor: Colors.bgCard,
     borderRadius: BorderRadius.md,
     borderWidth: 1,
     borderColor: Colors.border,
-    padding: Spacing.md,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.xs,
+    alignItems: 'center',
+    gap: 4,
     ...Shadows.card,
   },
-  sentIconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: Colors.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  recvIconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: Colors.successBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  summaryNumber: {
-    fontSize: Typography.size.lg,
+  statNumber: {
+    fontSize: Typography.size.xl,
     fontWeight: Typography.weight.bold,
     color: Colors.textDark,
   },
-  summaryLabel: {
-    fontSize: Typography.size.xs,
-    color: Colors.textMuted,
-  },
-  emptyBox: {
-    backgroundColor: Colors.bgCard,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingVertical: Spacing.xl,
-    paddingHorizontal: Spacing.lg,
-    alignItems: 'center',
-    ...Shadows.card,
-  },
-  emptyIconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: Colors.bgInput,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.xs,
-  },
-  emptyTitle: {
+  statNumberSmall: {
     fontSize: Typography.size.base,
     fontWeight: Typography.weight.bold,
     color: Colors.textDark,
-  },
-  emptyText: {
-    fontSize: Typography.size.sm,
-    lineHeight: Typography.lineHeight.base,
-    color: Colors.textMuted,
-    textAlign: 'center',
     marginTop: 4,
-    maxWidth: 260,
   },
-  listSection: {
-    gap: Spacing.xs,
-  },
-  sectionHeader: {
+  statLabel: { fontSize: Typography.size.xs, color: Colors.textMuted },
+  filterBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 2,
-    paddingHorizontal: 2,
+    gap: Spacing.xs,
   },
-  sectionTitle: {
-    fontSize: Typography.size.sm,
+  chipGroup: { flexDirection: 'row', gap: 6 },
+  filterChip: {
+    paddingVertical: 7,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: BorderRadius.pill,
+    backgroundColor: Colors.bgCard,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  filterChipActive: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+  filterText: {
+    fontSize: Typography.size.xs,
     fontWeight: Typography.weight.semi,
     color: Colors.textMuted,
   },
-  clearChip: {
-    paddingVertical: 4,
-    paddingHorizontal: Spacing.xs,
-  },
-  clearChipText: {
-    fontSize: Typography.size.sm,
-    fontWeight: Typography.weight.semi,
+  filterTextActive: { color: Colors.textWhite },
+  clearBtn: { paddingVertical: 4, paddingHorizontal: Spacing.xs },
+  clearText: {
+    fontSize: Typography.size.xs,
+    fontWeight: Typography.weight.bold,
     color: Colors.danger,
   },
-  pressed: {
-    opacity: 0.65,
-  },
-  listCard: {
-    backgroundColor: Colors.bgCard,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    ...Shadows.card,
-  },
-  historyRow: {
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: Spacing.md,
     gap: Spacing.sm,
   },
-  rowIconCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  itemInfo: {
-    flex: 1,
-  },
+  itemInfo: { flex: 1 },
   itemName: {
     fontSize: Typography.size.base,
     fontWeight: Typography.weight.semi,
@@ -321,15 +286,16 @@ const styles = StyleSheet.create({
   statusPill: {
     borderRadius: BorderRadius.pill,
     paddingVertical: 4,
-    paddingHorizontal: Spacing.xs,
+    paddingHorizontal: 9,
   },
   statusText: {
-    fontSize: Typography.size.xs,
-    fontWeight: Typography.weight.semi,
+    fontSize: 11,
+    fontWeight: Typography.weight.bold,
   },
   divider: {
     height: 1,
     backgroundColor: Colors.border,
-    marginHorizontal: Spacing.md,
+    marginVertical: Spacing.sm,
   },
+  pressed: { opacity: 0.72 },
 });

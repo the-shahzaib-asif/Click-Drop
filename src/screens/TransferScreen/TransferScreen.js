@@ -1,119 +1,60 @@
-import React, { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useDispatch, useSelector } from 'react-redux';
+import React from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSelector } from 'react-redux';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { Header, PrimaryButton, StatusBadge } from '../../components';
+import {
+  EmptyState,
+  Header,
+  IconBadge,
+  ProgressBar,
+  SectionCard,
+  StatusBadge,
+} from '../../components';
 import {
   CONNECTION_STATUS,
   TRANSFER_DIRECTION,
   TRANSFER_STATUS,
 } from '../../config/constants';
-import { setDisconnected } from '../../slices/session/sessionSlice';
-import {
-  addTransferItem,
-  completeTransfer,
-  updateTransferProgress,
-} from '../../slices/transfer/transferSlice';
-import { showAlert, showConfirm } from '../../utils/alerts';
-import { formatFileSize } from '../../utils/formatters';
+import { useServer } from '../../hooks/useLocalServer';
+import { showConfirm } from '../../utils/alerts';
+import { formatFileSize, formatSpeed, getFileVisual } from '../../utils/formatters';
 import { BorderRadius, Colors, Shadows, Spacing, Typography } from '../../theme';
 
-export default function TransferScreen({ navigation }) {
-  const dispatch = useDispatch();
+export default function TransferScreen() {
   const session = useSelector((state) => state.session);
   const items = useSelector((state) => state.transfer.items);
-  const [showPickerModal, setShowPickerModal] = useState(false);
+  const { pickAndSendFile, openFile, shareFile, endClientSession } = useServer();
 
-  let badgeStatus = 'waiting';
-  if (session.status === CONNECTION_STATUS.CONNECTED) {
-    badgeStatus = 'connected';
-  } else if (
-    session.status === CONNECTION_STATUS.DISCONNECTED ||
-    session.status === CONNECTION_STATUS.ERROR
-  ) {
-    badgeStatus = 'disconnected';
-  }
-
-  const deviceLabel = session.connectedDevice
-    ? session.connectedDevice.name
-    : 'Laptop Connected';
+  const isConnected = session.status === CONNECTION_STATUS.CONNECTED;
+  const badgeStatus = isConnected ? 'connected' : 'waiting';
+  const deviceName = session.connectedDevice?.name || 'Laptop Browser';
 
   const activeTransfers = items.filter(
     (item) =>
       item.status === TRANSFER_STATUS.QUEUED ||
       item.status === TRANSFER_STATUS.IN_PROGRESS
   );
-
   const receivedFiles = items.filter(
     (item) =>
       item.direction === TRANSFER_DIRECTION.RECEIVED &&
       item.status === TRANSFER_STATUS.COMPLETED
   );
 
-  function handleSimulateSending() {
-    setShowPickerModal(false);
-    const id = `demo-send-${Date.now()}`;
-    dispatch(
-      addTransferItem({
-        id,
-        name: 'Lecture_Notes.pdf',
-        size: 4500000,
-        direction: TRANSFER_DIRECTION.SENT,
-      })
+  function handleEndSession() {
+    showConfirm(
+      'End Session',
+      'Disconnect from this device and clear session history?',
+      'End Session',
+      endClientSession
     );
-    dispatch(
-      updateTransferProgress({
-        id,
-        progress: 65,
-        speedMbps: 14.2,
-      })
-    );
-  }
-
-  function handleSimulateReceived() {
-    setShowPickerModal(false);
-    const id = `demo-recv-${Date.now()}`;
-    dispatch(
-      addTransferItem({
-        id,
-        name: 'Assignment_Slides.pptx',
-        size: 2850000,
-        direction: TRANSFER_DIRECTION.RECEIVED,
-      })
-    );
-    dispatch(
-      completeTransfer({
-        id,
-        localUri: 'file:///storage/emulated/0/Download/Assignment_Slides.pptx',
-      })
-    );
-  }
-
-  function handleSendFile() {
-    // TODO (Phase 5): Replace this preview sheet with expo-document-picker.
-    setShowPickerModal(true);
-  }
-
-  function handleOpenFile(item) {
-    // TODO (Phase 5): Open real file using expo-sharing / expo-intent-launcher.
-    showAlert(
-      'File Preview',
-      `"${item.name}" (${formatFileSize(item.size)}) received in demo mode.`
-    );
-  }
-
-  function handleDisconnect() {
-    showConfirm('End Session', 'Disconnect from this laptop?', 'End Session', () => {
-      dispatch(setDisconnected({ keepWaiting: false }));
-      navigation.replace('Connect');
-    });
   }
 
   return (
     <View style={styles.screen}>
       <Header
         title="Transfers"
-        subtitle={deviceLabel}
+        subtitle={deviceName}
         rightElement={<StatusBadge status={badgeStatus} />}
       />
 
@@ -122,261 +63,225 @@ export default function TransferScreen({ navigation }) {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* Google Material 3 Tonal Send Card */}
-        <View style={styles.sendCard}>
-          <View style={styles.sendHeaderRow}>
-            <View style={styles.sendIconCircle}>
-              <Ionicons name="cloud-upload-outline" size={22} color={Colors.primary} />
-            </View>
-            <View style={styles.sendTextBox}>
-              <Text style={styles.sendTitle}>Send to laptop</Text>
-              <Text style={styles.sendSubtitle}>Photos, PDFs, videos, or zip files</Text>
+        {/* Eye-catching gradient Send File hero card */}
+        <LinearGradient
+          colors={[Colors.heroStart, Colors.heroMid, Colors.heroEnd]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.heroCard}
+        >
+          <View style={styles.heroTopRow}>
+            <IconBadge
+              name="cloud-upload"
+              size={48}
+              iconSize={24}
+              color={Colors.textWhite}
+              bgColor="rgba(255,255,255,0.2)"
+            />
+            <View style={styles.heroTextBox}>
+              <Text style={styles.heroTitle}>Send to {deviceName}</Text>
+              <Text style={styles.heroSub}>Photos, videos, PDFs, or zip files</Text>
             </View>
           </View>
 
-          <PrimaryButton title="Send File" onPress={handleSendFile} fullWidth />
-        </View>
+          <Pressable
+            onPress={pickAndSendFile}
+            style={({ pressed }) => [styles.sendButton, pressed && styles.pressed]}
+          >
+            <Ionicons name="add-circle" size={20} color={Colors.primary} />
+            <Text style={styles.sendButtonText}>Choose &amp; Send File</Text>
+          </Pressable>
+        </LinearGradient>
 
-        {/* Active Progress List */}
+        {/* Active transfers with real-time progress bars */}
         {activeTransfers.length > 0 ? (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Sending & Receiving</Text>
-            <View style={styles.listCard}>
-              {activeTransfers.map((item, index) => {
-                const isLast = index === activeTransfers.length - 1;
-                return (
-                  <View key={item.id}>
-                    <View style={styles.itemBlock}>
-                      <View style={styles.itemRow}>
-                        <View style={styles.fileIconCircle}>
-                          <Ionicons
-                            name="document-outline"
-                            size={18}
-                            color={Colors.primary}
-                          />
-                        </View>
-                        <View style={styles.itemInfo}>
-                          <Text style={styles.itemName} numberOfLines={1}>
-                            {item.name}
-                          </Text>
-                          <Text style={styles.itemMeta}>
-                            {formatFileSize(item.size)} · {item.speedMbps.toFixed(1)} MB/s
-                          </Text>
-                        </View>
-                        <Text style={styles.progressText}>{item.progress}%</Text>
-                      </View>
+          <SectionCard title="Active Transfers">
+            {activeTransfers.map((item, index) => {
+              const isLast = index === activeTransfers.length - 1;
+              const visual = getFileVisual(item.name, item.mimeType);
+              const statusText =
+                item.status === TRANSFER_STATUS.QUEUED
+                  ? 'Waiting for download'
+                  : formatSpeed(item.speedMbps);
 
-                      <View style={styles.progressTrack}>
-                        <View
-                          style={[styles.progressFill, { width: `${item.progress}%` }]}
-                        />
-                      </View>
-                    </View>
-                    {!isLast ? <View style={styles.divider} /> : null}
-                  </View>
-                );
-              })}
-            </View>
-          </View>
-        ) : null}
-
-        {/* Received Files List */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Received from laptop</Text>
-
-          {receivedFiles.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <View style={styles.emptyIconCircle}>
-                <Ionicons name="folder-open-outline" size={22} color={Colors.textMuted} />
-              </View>
-              <Text style={styles.emptyTitle}>No files received yet</Text>
-              <Text style={styles.emptyText}>Files dropped on laptop appear here</Text>
-            </View>
-          ) : (
-            <View style={styles.listCard}>
-              {receivedFiles.map((item, index) => {
-                const isLast = index === receivedFiles.length - 1;
-                return (
-                  <View key={item.id}>
-                    <View style={styles.itemRowPadding}>
-                      <View style={[styles.fileIconCircle, styles.fileIconDone]}>
-                        <Ionicons
-                          name="document-outline"
-                          size={18}
-                          color={Colors.success}
-                        />
-                      </View>
+              return (
+                <View key={item.id}>
+                  <View style={styles.activeBlock}>
+                    <View style={styles.row}>
+                      <IconBadge
+                        name={visual.icon}
+                        size={40}
+                        iconSize={19}
+                        color={visual.color}
+                        bgColor={visual.bg}
+                        radius={12}
+                      />
                       <View style={styles.itemInfo}>
                         <Text style={styles.itemName} numberOfLines={1}>
                           {item.name}
                         </Text>
-                        <Text style={styles.itemMeta}>{formatFileSize(item.size)}</Text>
+                        <Text style={styles.itemMeta}>
+                          {formatFileSize(item.size)} · {statusText}
+                        </Text>
                       </View>
-
-                      <Pressable
-                        onPress={() => handleOpenFile(item)}
-                        style={({ pressed }) => [
-                          styles.openChip,
-                          pressed && styles.pressed,
-                        ]}
-                      >
-                        <Text style={styles.openChipText}>Open</Text>
-                      </Pressable>
+                      <Text style={styles.percentText}>{item.progress}%</Text>
                     </View>
-                    {!isLast ? <View style={styles.divider} /> : null}
+                    <ProgressBar progress={item.progress} style={styles.progressBar} />
                   </View>
-                );
-              })}
-            </View>
-          )}
+                  {!isLast ? <View style={styles.divider} /> : null}
+                </View>
+              );
+            })}
+          </SectionCard>
+        ) : null}
+
+        {/* Received files from laptop */}
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionLabel}>Received Files</Text>
+          {receivedFiles.length > 0 ? (
+            <Text style={styles.countBadge}>{receivedFiles.length}</Text>
+          ) : null}
         </View>
 
-        {/* Subtle Tonal End Session Button */}
+        {receivedFiles.length === 0 ? (
+          <EmptyState
+            icon="folder-open-outline"
+            title="No files received yet"
+            message="Drag and drop any file inside your laptop browser to receive it here."
+          />
+        ) : (
+          <SectionCard>
+            {receivedFiles.map((item, index) => {
+              const isLast = index === receivedFiles.length - 1;
+              const visual = getFileVisual(item.name, item.mimeType);
+
+              return (
+                <View key={item.id}>
+                  <View style={styles.row}>
+                    <IconBadge
+                      name={visual.icon}
+                      size={42}
+                      iconSize={20}
+                      color={visual.color}
+                      bgColor={visual.bg}
+                      radius={12}
+                    />
+                    <View style={styles.itemInfo}>
+                      <Text style={styles.itemName} numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      <Text style={styles.itemMeta}>
+                        {visual.label} · {formatFileSize(item.size)}
+                      </Text>
+                    </View>
+
+                    <Pressable
+                      onPress={() => openFile(item)}
+                      style={({ pressed }) => [styles.openChip, pressed && styles.pressed]}
+                    >
+                      <Text style={styles.openChipText}>Open</Text>
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() => shareFile(item)}
+                      style={({ pressed }) => [styles.shareBtn, pressed && styles.pressed]}
+                    >
+                      <Ionicons name="share-social-outline" size={17} color={Colors.textMuted} />
+                    </Pressable>
+                  </View>
+                  {!isLast ? <View style={styles.divider} /> : null}
+                </View>
+              );
+            })}
+          </SectionCard>
+        )}
+
+        {/* Tonal End Session action */}
         <Pressable
-          onPress={handleDisconnect}
+          onPress={handleEndSession}
           style={({ pressed }) => [styles.endButton, pressed && styles.pressed]}
         >
           <Ionicons name="power-outline" size={18} color={Colors.danger} />
           <Text style={styles.endButtonText}>End Session</Text>
         </Pressable>
       </ScrollView>
-
-      {/* Clean Action Sheet Modal for Phase 3 Testing (Works on Web & Android) */}
-      <Modal
-        visible={showPickerModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowPickerModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalSheet}>
-            <Text style={styles.modalTitle}>Select Demo Transfer</Text>
-            <Text style={styles.modalSubtitle}>
-              Choose a sample action to preview file transfer progress and received items:
-            </Text>
-
-            <Pressable
-              onPress={handleSimulateSending}
-              style={({ pressed }) => [styles.modalOption, pressed && styles.pressed]}
-            >
-              <Ionicons name="arrow-up-circle-outline" size={20} color={Colors.primary} />
-              <Text style={styles.modalOptionText}>Simulate Active Upload (65%)</Text>
-            </Pressable>
-
-            <Pressable
-              onPress={handleSimulateReceived}
-              style={({ pressed }) => [styles.modalOption, pressed && styles.pressed]}
-            >
-              <Ionicons name="arrow-down-circle-outline" size={20} color={Colors.success} />
-              <Text style={styles.modalOptionText}>Simulate Received File</Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setShowPickerModal(false)}
-              style={({ pressed }) => [styles.modalCancel, pressed && styles.pressed]}
-            >
-              <Text style={styles.modalCancelText}>Cancel</Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: Colors.bgLight,
-  },
-  scroll: {
-    flex: 1,
-  },
+  screen: { flex: 1, backgroundColor: Colors.bgLight },
+  scroll: { flex: 1 },
   content: {
     paddingHorizontal: Spacing.screenH,
     paddingTop: Spacing.md,
     paddingBottom: Spacing.xxl,
+    gap: Spacing.md,
   },
-  sendCard: {
-    backgroundColor: Colors.bgCard,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.md,
-    ...Shadows.card,
+  heroCard: {
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.lg,
+    gap: Spacing.md,
+    ...Shadows.hero,
   },
-  sendHeaderRow: {
+  heroTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    marginBottom: Spacing.md,
   },
-  sendIconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: Colors.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sendTextBox: {
-    flex: 1,
-  },
-  sendTitle: {
-    fontSize: Typography.size.md,
+  heroTextBox: { flex: 1 },
+  heroTitle: {
+    fontSize: Typography.size.lg,
     fontWeight: Typography.weight.bold,
-    color: Colors.textDark,
+    color: Colors.textWhite,
   },
-  sendSubtitle: {
-    fontSize: Typography.size.sm,
-    color: Colors.textMuted,
+  heroSub: {
+    fontSize: Typography.size.xs,
+    color: 'rgba(255,255,255,0.84)',
     marginTop: 2,
   },
-  section: {
-    marginTop: Spacing.lg,
-  },
-  sectionTitle: {
-    fontSize: Typography.size.sm,
-    fontWeight: Typography.weight.semi,
-    color: Colors.textMuted,
-    marginBottom: Spacing.xs,
-    marginLeft: 2,
-  },
-  listCard: {
+  sendButton: {
+    height: 48,
+    borderRadius: BorderRadius.pill,
     backgroundColor: Colors.bgCard,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    ...Shadows.card,
-  },
-  itemBlock: {
-    padding: Spacing.md,
-  },
-  itemRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  itemRowPadding: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: Spacing.md,
-    gap: Spacing.sm,
-  },
-  fileIconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: Colors.primaryLight,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
   },
-  fileIconDone: {
-    backgroundColor: Colors.successBg,
+  sendButtonText: {
+    fontSize: Typography.size.base,
+    fontWeight: Typography.weight.bold,
+    color: Colors.primary,
   },
-  itemInfo: {
-    flex: 1,
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: Spacing.xxs,
+    paddingHorizontal: 2,
   },
+  sectionLabel: {
+    fontSize: Typography.size.sm,
+    fontWeight: Typography.weight.bold,
+    color: Colors.textMuted,
+  },
+  countBadge: {
+    fontSize: Typography.size.xs,
+    fontWeight: Typography.weight.bold,
+    color: Colors.primary,
+    backgroundColor: Colors.primaryLight,
+    paddingVertical: 2,
+    paddingHorizontal: 8,
+    borderRadius: BorderRadius.pill,
+  },
+  activeBlock: { paddingVertical: 2 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  itemInfo: { flex: 1 },
   itemName: {
     fontSize: Typography.size.base,
     fontWeight: Typography.weight.semi,
@@ -387,69 +292,37 @@ const styles = StyleSheet.create({
     color: Colors.textMuted,
     marginTop: 2,
   },
-  progressText: {
+  percentText: {
     fontSize: Typography.size.sm,
     fontWeight: Typography.weight.bold,
     color: Colors.primary,
   },
-  progressTrack: {
-    height: 6,
-    backgroundColor: Colors.bgInput,
-    borderRadius: BorderRadius.pill,
-    overflow: 'hidden',
-    marginTop: Spacing.sm,
-  },
-  progressFill: {
-    height: '100%',
-    backgroundColor: Colors.primary,
-    borderRadius: BorderRadius.pill,
+  progressBar: { marginTop: Spacing.xs },
+  divider: {
+    height: 1,
+    backgroundColor: Colors.border,
+    marginVertical: Spacing.sm,
   },
   openChip: {
     backgroundColor: Colors.primaryLight,
     borderRadius: BorderRadius.pill,
-    paddingVertical: 6,
+    paddingVertical: 7,
     paddingHorizontal: Spacing.md,
   },
   openChipText: {
-    fontSize: Typography.size.sm,
-    fontWeight: Typography.weight.semi,
+    fontSize: Typography.size.xs,
+    fontWeight: Typography.weight.bold,
     color: Colors.primary,
   },
-  divider: {
-    height: 1,
-    backgroundColor: Colors.border,
-    marginHorizontal: Spacing.md,
-  },
-  emptyBox: {
-    backgroundColor: Colors.bgCard,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingVertical: Spacing.lg,
-    paddingHorizontal: Spacing.md,
-    alignItems: 'center',
-  },
-  emptyIconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+  shareBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: Colors.bgInput,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: Spacing.xs,
-  },
-  emptyTitle: {
-    fontSize: Typography.size.base,
-    fontWeight: Typography.weight.semi,
-    color: Colors.textDark,
-  },
-  emptyText: {
-    fontSize: Typography.size.sm,
-    color: Colors.textMuted,
-    marginTop: 2,
   },
   endButton: {
-    marginTop: Spacing.xl,
     height: 46,
     borderRadius: BorderRadius.pill,
     backgroundColor: Colors.dangerBg,
@@ -457,59 +330,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+    marginTop: Spacing.xs,
   },
   endButtonText: {
     fontSize: Typography.size.base,
-    fontWeight: Typography.weight.semi,
+    fontWeight: Typography.weight.bold,
     color: Colors.danger,
   },
-  pressed: {
-    opacity: 0.72,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: Colors.overlay,
-    justifyContent: 'flex-end',
-    padding: Spacing.md,
-  },
-  modalSheet: {
-    backgroundColor: Colors.bgCard,
-    borderRadius: BorderRadius.lg,
-    padding: Spacing.lg,
-    gap: Spacing.xs,
-  },
-  modalTitle: {
-    fontSize: Typography.size.md,
-    fontWeight: Typography.weight.bold,
-    color: Colors.textDark,
-  },
-  modalSubtitle: {
-    fontSize: Typography.size.sm,
-    lineHeight: Typography.lineHeight.base,
-    color: Colors.textMuted,
-    marginBottom: Spacing.xs,
-  },
-  modalOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    backgroundColor: Colors.bgInput,
-    borderRadius: BorderRadius.sm,
-    padding: Spacing.md,
-  },
-  modalOptionText: {
-    fontSize: Typography.size.base,
-    fontWeight: Typography.weight.semi,
-    color: Colors.textDark,
-  },
-  modalCancel: {
-    alignItems: 'center',
-    paddingVertical: Spacing.sm,
-    marginTop: Spacing.xs,
-  },
-  modalCancelText: {
-    fontSize: Typography.size.base,
-    fontWeight: Typography.weight.semi,
-    color: Colors.textMuted,
-  },
+  pressed: { opacity: 0.72 },
 });
