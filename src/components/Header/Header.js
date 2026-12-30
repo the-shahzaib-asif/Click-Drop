@@ -1,5 +1,5 @@
 import React from 'react';
-import { Platform, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { Image, Platform, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Spacing, Typography } from '../../theme';
 
@@ -57,9 +57,10 @@ export default function Header({
           ) : null}
 
           {showBrandIcon ? (
-            <View style={styles.brandBadge}>
-              <Ionicons name="swap-vertical" size={18} color={Colors.textWhite} />
-            </View>
+            <Image
+              source={require('../../assets/icon.png')}
+              style={styles.brandBadge}
+            />
           ) : null}
 
           <View style={styles.titleBox}>
@@ -129,12 +130,9 @@ const styles = StyleSheet.create({
     gap: Spacing.xs,
   },
   brandBadge: {
-    width: 32,
-    height: 32,
+    width: 34,
+    height: 34,
     borderRadius: 10,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   iconButton: {
     width: 36,
