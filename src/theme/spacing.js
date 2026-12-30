@@ -16,6 +16,7 @@ export const BorderRadius = {
   sm: 12,
   md: 16,
   lg: 24,
+  xl: 28,
   pill: 999,
   circle: 999,
 };
@@ -23,24 +24,31 @@ export const BorderRadius = {
 export const Layout = {
   topSectionHeight: 220,
   circleLg: 56,
-  circleSm: 36,
-  tabBarHeight: 68,
+  circleSm: 38,
+  tabBarHeight: 70,
 };
 
-// Very light Material-style elevation without colored glow.
+// Soft neutral elevation for crisp card depth without harsh glow
 export const Shadows = {
   card: {
-    shadowColor: '#202124',
-    shadowOffset: { width: 0, height: 1 },
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.06,
-    shadowRadius: 3,
-    elevation: 1,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  hero: {
+    shadowColor: '#123FA6',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.22,
+    shadowRadius: 16,
+    elevation: 6,
   },
   subtle: {
-    shadowColor: '#202124',
+    shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.04,
-    shadowRadius: 2,
-    elevation: 0,
+    shadowRadius: 3,
+    elevation: 1,
   },
 };
