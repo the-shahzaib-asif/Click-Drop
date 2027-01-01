@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -10,7 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useDispatch, useSelector } from 'react-redux';
+import { useSelector } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Header,
@@ -18,17 +19,25 @@ import {
   SectionCard,
   StatusBadge,
 } from '../../components';
-import { CLIPBOARD_SOURCE, CONNECTION_STATUS } from '../../config/constants';
+import {
+  CLIPBOARD_SOURCE,
+  CONNECTION_STATUS,
+  SERVER_CONFIG,
+} from '../../config/constants';
 import { useServer } from '../../hooks/useLocalServer';
-import { setClipboardImage, setClipboardText } from '../../slices/clipboard/clipboardSlice';
 import { BorderRadius, Colors, Spacing, Typography } from '../../theme';
 
 export default function ClipboardScreen() {
-  const dispatch = useDispatch();
   const sessionStatus = useSelector((state) => state.session.status);
   const clipboard = useSelector((state) => state.clipboard);
   const {
+    isPickingImage,
+    syncLiveClipboardText,
     sendClipboardText,
+    clearSharedClipboardText,
+    removeSharedClipboardImage,
+    removeClipItem,
+    clearAllClips,
     pickAndSendClipboardImage,
     pasteFromPhoneClipboard,
     copyToPhoneClipboard,
@@ -36,24 +45,58 @@ export default function ClipboardScreen() {
   } = useServer();
 
   const [draftText, setDraftText] = useState(clipboard.text);
+  const debounceRef = useRef(null);
+  const lastRemoteSeqRef = useRef(clipboard.remoteTextSeq);
 
-  // Sync incoming laptop clipboard text straight into the editor
+  // Apply remote laptop updates only when remoteTextSeq changes (prevents cursor jumping)
   useEffect(() => {
-    setDraftText(clipboard.text);
-  }, [clipboard.text]);
+    if (clipboard.remoteTextSeq !== lastRemoteSeqRef.current) {
+      lastRemoteSeqRef.current = clipboard.remoteTextSeq;
+      if (debounceRef.current) {
+        clearTimeout(debounceRef.current);
+      }
+      setDraftText(clipboard.text);
+    }
+  }, [clipboard.remoteTextSeq, clipboard.text]);
+
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) {
+        clearTimeout(debounceRef.current);
+      }
+    };
+  }, []);
 
   const badgeStatus = sessionStatus === CONNECTION_STATUS.CONNECTED ? 'connected' : 'waiting';
-  const sourceLabel =
-    clipboard.lastSource === CLIPBOARD_SOURCE.PHONE
+  const sourceLabel = draftText.trim()
+    ? clipboard.lastSource === CLIPBOARD_SOURCE.PHONE
       ? 'From Phone'
       : clipboard.lastSource === CLIPBOARD_SOURCE.LAPTOP
       ? 'From Laptop'
-      : '';
+      : ''
+    : '';
+
+  // Stream typed text to laptop after a short 200ms pause
+  function handleChangeText(value) {
+    setDraftText(value);
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current);
+    }
+    debounceRef.current = setTimeout(() => {
+      if (value.length === 0) {
+        clearSharedClipboardText();
+      } else {
+        syncLiveClipboardText(value);
+      }
+    }, SERVER_CONFIG.CLIPBOARD_SYNC_DEBOUNCE_MS);
+  }
 
   async function handlePaste() {
     const text = await pasteFromPhoneClipboard();
     if (text) {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
       setDraftText(text);
+      sendClipboardText(text);
     }
   }
 
@@ -61,9 +104,15 @@ export default function ClipboardScreen() {
     await copyToPhoneClipboard(draftText.trim());
   }
 
+  function handleSaveAndSend() {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    sendClipboardText(draftText);
+  }
+
   function handleClear() {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
     setDraftText('');
-    dispatch(setClipboardText({ text: '', source: null }));
+    clearSharedClipboardText();
   }
 
   function handleShareImage() {
@@ -78,7 +127,7 @@ export default function ClipboardScreen() {
     >
       <Header
         title="Clipboard"
-        subtitle="Instant text & screenshot sync"
+        subtitle="Live text & screenshot sync"
         rightElement={<StatusBadge status={badgeStatus} />}
       />
 
@@ -93,7 +142,10 @@ export default function ClipboardScreen() {
           title="Shared Text"
           rightElement={
             <View style={styles.metaRow}>
-              <Text style={styles.charCount}>{draftText.length} chars</Text>
+              <View style={styles.livePill}>
+                <View style={styles.liveDot} />
+                <Text style={styles.liveText}>Live</Text>
+              </View>
               {sourceLabel ? <Text style={styles.sourcePill}>{sourceLabel}</Text> : null}
             </View>
           }
@@ -103,11 +155,13 @@ export default function ClipboardScreen() {
             style={styles.textInput}
             multiline
             value={draftText}
-            onChangeText={setDraftText}
-            placeholder="Paste a link, code snippet, or note to send..."
+            onChangeText={handleChangeText}
+            placeholder="Type or paste — syncs live to your laptop..."
             placeholderTextColor={Colors.textMuted}
             textAlignVertical="top"
           />
+
+          <Text style={styles.charCount}>{draftText.length} characters</Text>
 
           <View style={styles.toolbarRow}>
             <Pressable
@@ -128,16 +182,16 @@ export default function ClipboardScreen() {
 
             <Pressable
               onPress={handleClear}
-              style={({ pressed }) => [styles.toolBtn, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.toolBtnDanger, pressed && styles.pressed]}
             >
               <Ionicons name="trash-outline" size={16} color={Colors.danger} />
-              <Text style={[styles.toolText, styles.clearText]}>Clear</Text>
+              <Text style={styles.clearText}>Clear</Text>
             </Pressable>
           </View>
 
           <PrimaryButton
-            title="Send to Laptop"
-            onPress={() => sendClipboardText(draftText)}
+            title="Save & Send to Laptop"
+            onPress={handleSaveAndSend}
             fullWidth
             style={styles.sendBtn}
           />
@@ -149,10 +203,17 @@ export default function ClipboardScreen() {
           rightElement={
             <Pressable
               onPress={pickAndSendClipboardImage}
+              disabled={isPickingImage}
               style={({ pressed }) => [styles.sendImgChip, pressed && styles.pressed]}
             >
-              <Ionicons name="image-outline" size={15} color={Colors.primary} />
-              <Text style={styles.sendImgText}>Send Image</Text>
+              {isPickingImage ? (
+                <ActivityIndicator size="small" color={Colors.primary} />
+              ) : (
+                <Ionicons name="image-outline" size={15} color={Colors.primary} />
+              )}
+              <Text style={styles.sendImgText}>
+                {isPickingImage ? 'Opening...' : 'Send Image'}
+              </Text>
             </Pressable>
           }
         >
@@ -172,7 +233,7 @@ export default function ClipboardScreen() {
                   <Text style={styles.imgBtnPrimaryText}>Save / Share</Text>
                 </Pressable>
                 <Pressable
-                  onPress={() => dispatch(setClipboardImage({ imageUri: null, source: null }))}
+                  onPress={removeSharedClipboardImage}
                   style={({ pressed }) => [styles.imgBtnClear, pressed && styles.pressed]}
                 >
                   <Ionicons name="trash-outline" size={16} color={Colors.danger} />
@@ -191,34 +252,54 @@ export default function ClipboardScreen() {
           )}
         </SectionCard>
 
-        {/* Recent Clips History */}
+        {/* Recent Clips History (synced with laptop) */}
         {clipboard.history.length > 0 ? (
-          <SectionCard title="Recent Clips">
+          <SectionCard
+            title="Recent Clips"
+            rightElement={
+              <Pressable
+                onPress={clearAllClips}
+                style={({ pressed }) => [styles.clearAllBtn, pressed && styles.pressed]}
+              >
+                <Text style={styles.clearAllText}>Clear all</Text>
+              </Pressable>
+            }
+          >
             {clipboard.history.map((entry, index) => {
               const isLast = index === clipboard.history.length - 1;
               const isPhone = entry.source === CLIPBOARD_SOURCE.PHONE;
 
               return (
                 <View key={entry.id}>
-                  <Pressable
-                    onPress={() => {
-                      setDraftText(entry.text);
-                      copyToPhoneClipboard(entry.text);
-                    }}
-                    style={({ pressed }) => [styles.clipRow, pressed && styles.pressed]}
-                  >
-                    <Text style={styles.clipText} numberOfLines={2}>
-                      {entry.text}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.clipTag,
-                        isPhone ? styles.clipTagPhone : styles.clipTagLaptop,
-                      ]}
+                  <View style={styles.clipRow}>
+                    <Pressable
+                      onPress={() => {
+                        setDraftText(entry.text);
+                        copyToPhoneClipboard(entry.text);
+                        syncLiveClipboardText(entry.text);
+                      }}
+                      style={({ pressed }) => [styles.clipTapArea, pressed && styles.pressed]}
                     >
-                      {isPhone ? 'Phone' : 'Laptop'}
-                    </Text>
-                  </Pressable>
+                      <Text style={styles.clipText} numberOfLines={2}>
+                        {entry.text}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.clipTag,
+                          isPhone ? styles.clipTagPhone : styles.clipTagLaptop,
+                        ]}
+                      >
+                        {isPhone ? 'Phone' : 'Laptop'}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => removeClipItem(entry.id)}
+                      style={({ pressed }) => [styles.clipRemoveBtn, pressed && styles.pressed]}
+                      hitSlop={6}
+                    >
+                      <Ionicons name="close" size={15} color={Colors.danger} />
+                    </Pressable>
+                  </View>
                   {!isLast ? <View style={styles.divider} /> : null}
                 </View>
               );
@@ -240,7 +321,26 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  charCount: { fontSize: Typography.size.xs, color: Colors.textMuted },
+  livePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Colors.successBg,
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: BorderRadius.pill,
+  },
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: Colors.successDot,
+  },
+  liveText: {
+    fontSize: 10,
+    fontWeight: Typography.weight.bold,
+    color: Colors.success,
+  },
   sourcePill: {
     fontSize: 10,
     fontWeight: Typography.weight.bold,
@@ -261,10 +361,16 @@ const styles = StyleSheet.create({
     lineHeight: Typography.lineHeight.base,
     color: Colors.textDark,
   },
+  charCount: {
+    fontSize: Typography.size.xs,
+    color: Colors.textMuted,
+    marginTop: 6,
+    textAlign: 'right',
+  },
   toolbarRow: {
     flexDirection: 'row',
     gap: Spacing.xs,
-    marginTop: Spacing.sm,
+    marginTop: Spacing.xs,
   },
   toolBtn: {
     flex: 1,
@@ -276,12 +382,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 5,
   },
+  toolBtnDanger: {
+    flex: 1,
+    height: 38,
+    borderRadius: BorderRadius.xs,
+    backgroundColor: Colors.dangerBg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
   toolText: {
     fontSize: Typography.size.sm,
     fontWeight: Typography.weight.semi,
     color: Colors.textDark,
   },
-  clearText: { color: Colors.danger },
+  clearText: {
+    fontSize: Typography.size.sm,
+    fontWeight: Typography.weight.semi,
+    color: Colors.danger,
+  },
   sendBtn: { marginTop: Spacing.sm },
   sendImgChip: {
     flexDirection: 'row',
@@ -360,11 +480,23 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 2,
   },
+  clearAllBtn: { paddingVertical: 3, paddingHorizontal: 6 },
+  clearAllText: {
+    fontSize: Typography.size.xs,
+    fontWeight: Typography.weight.bold,
+    color: Colors.danger,
+  },
   clipRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
+    gap: Spacing.xs,
     paddingVertical: 4,
+  },
+  clipTapArea: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
   },
   clipText: {
     flex: 1,
@@ -381,6 +513,14 @@ const styles = StyleSheet.create({
   },
   clipTagPhone: { backgroundColor: Colors.primaryLight, color: Colors.primary },
   clipTagLaptop: { backgroundColor: Colors.successBg, color: Colors.success },
+  clipRemoveBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: Colors.dangerBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   divider: {
     height: 1,
     backgroundColor: Colors.border,

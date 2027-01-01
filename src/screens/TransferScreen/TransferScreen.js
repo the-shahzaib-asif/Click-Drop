@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSelector } from 'react-redux';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -24,7 +24,7 @@ import { BorderRadius, Colors, Shadows, Spacing, Typography } from '../../theme'
 export default function TransferScreen() {
   const session = useSelector((state) => state.session);
   const items = useSelector((state) => state.transfer.items);
-  const { pickAndSendFile, openFile, shareFile, endClientSession } = useServer();
+  const { isPickingFile, pickAndSendFile, openFile, shareFile, endClientSession } = useServer();
 
   const isConnected = session.status === CONNECTION_STATUS.CONNECTED;
   const badgeStatus = isConnected ? 'connected' : 'waiting';
@@ -86,10 +86,17 @@ export default function TransferScreen() {
 
           <Pressable
             onPress={pickAndSendFile}
+            disabled={isPickingFile}
             style={({ pressed }) => [styles.sendButton, pressed && styles.pressed]}
           >
-            <Ionicons name="add-circle" size={20} color={Colors.primary} />
-            <Text style={styles.sendButtonText}>Choose &amp; Send File</Text>
+            {isPickingFile ? (
+              <ActivityIndicator size="small" color={Colors.primary} />
+            ) : (
+              <Ionicons name="add-circle" size={20} color={Colors.primary} />
+            )}
+            <Text style={styles.sendButtonText}>
+              {isPickingFile ? 'Opening file picker...' : 'Choose & Send File'}
+            </Text>
           </Pressable>
         </LinearGradient>
 
@@ -101,8 +108,10 @@ export default function TransferScreen() {
               const visual = getFileVisual(item.name, item.mimeType);
               const statusText =
                 item.status === TRANSFER_STATUS.QUEUED
-                  ? 'Waiting for download'
-                  : formatSpeed(item.speedMbps);
+                  ? 'Waiting for laptop download'
+                  : item.speedMbps > 0
+                  ? formatSpeed(item.speedMbps)
+                  : 'Transferring...';
 
               return (
                 <View key={item.id}>
@@ -124,9 +133,14 @@ export default function TransferScreen() {
                           {formatFileSize(item.size)} · {statusText}
                         </Text>
                       </View>
-                      <Text style={styles.percentText}>{item.progress}%</Text>
+                      <View style={styles.activeRight}>
+                        <ActivityIndicator size="small" color={Colors.primary} />
+                        <Text style={styles.percentText}>
+                          {item.status === TRANSFER_STATUS.QUEUED ? 'Ready' : `${item.progress}%`}
+                        </Text>
+                      </View>
                     </View>
-                    <ProgressBar progress={item.progress} style={styles.progressBar} />
+                    <ProgressBar progress={item.status === TRANSFER_STATUS.QUEUED ? 10 : item.progress} style={styles.progressBar} />
                   </View>
                   {!isLast ? <View style={styles.divider} /> : null}
                 </View>
@@ -291,6 +305,11 @@ const styles = StyleSheet.create({
     fontSize: Typography.size.xs,
     color: Colors.textMuted,
     marginTop: 2,
+  },
+  activeRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   percentText: {
     fontSize: Typography.size.sm,
