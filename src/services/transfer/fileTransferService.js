@@ -55,10 +55,21 @@ export async function pickFileToShare(mimeFilter = '*/*') {
   }
 
   const asset = result.assets[0];
+  let fileSize = Number(asset.size) || 0;
+  // Fall back to reading native file size when picker omits asset.size
+  if (fileSize <= 0 && Platform.OS !== 'web') {
+    try {
+      const nativeFile = new File(asset.uri);
+      if (nativeFile.exists && nativeFile.size) {
+        fileSize = Number(nativeFile.size) || 0;
+      }
+    } catch (e) {}
+  }
+
   const fileInfo = {
     id: generateId('file'),
     name: sanitizeFileName(asset.name || 'file'),
-    size: Number(asset.size) || 0,
+    size: fileSize,
     mimeType: asset.mimeType || guessMimeType(asset.name),
     uri: asset.uri,
   };
@@ -106,8 +117,17 @@ export async function streamFileToSocket(socket, fileInfo, onProgress, onDone, o
         break;
       }
 
+      if (aborted || socket.destroyed) {
+        break;
+      }
       const buf = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
-      const canContinue = socket.write(buf);
+      let canContinue = true;
+      try {
+        canContinue = socket.write(buf);
+      } catch (writeErr) {
+        aborted = true;
+        break;
+      }
       sentBytes += buf.length;
 
       const now = Date.now();
@@ -156,43 +176,48 @@ export function createUploadWriter(rawFileName, expectedSize, targetDir, onProgr
 
   const startTime = Date.now();
   let bytesWritten = 0;
-  let pendingBytes = 0;
   let lastReport = 0;
   let closed = false;
+  let writeError = null;
   let writeChain = Promise.resolve();
 
   function writeChunk(buffer) {
-    if (!buffer || buffer.length === 0 || closed) {
-      return { pendingBytes, promise: writeChain };
+    if (!buffer || buffer.length === 0 || closed || writeError) {
+      return writeChain;
     }
 
     const bytes = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
-    // Copy slice so reused TCP buffers cannot mutate queued bytes
+    // Copy bytes so reused socket buffers cannot overwrite queued chunks
     const copy = new Uint8Array(bytes.length);
     copy.set(bytes);
-    pendingBytes += copy.length;
 
-    writeChain = writeChain.then(async () => {
-      if (closed) return;
-      await handle.writeBytes(copy);
-      bytesWritten += copy.length;
-      pendingBytes = Math.max(0, pendingBytes - copy.length);
+    writeChain = writeChain
+      .then(async () => {
+        if (closed || writeError) return;
+        await handle.writeBytes(copy);
+        bytesWritten += copy.length;
 
-      const now = Date.now();
-      if (onProgress && (now - lastReport >= SERVER_CONFIG.PROGRESS_THROTTLE_MS || bytesWritten === expectedSize)) {
-        lastReport = now;
-        const seconds = Math.max(0.05, (now - startTime) / 1000);
-        const speedMbps = bytesWritten / (1024 * 1024) / seconds;
-        const pct = expectedSize > 0 ? Math.min(100, Math.round((bytesWritten / expectedSize) * 100)) : 50;
-        onProgress(pct, speedMbps);
-      }
-    });
+        const now = Date.now();
+        if (onProgress && (now - lastReport >= SERVER_CONFIG.PROGRESS_THROTTLE_MS || bytesWritten === expectedSize)) {
+          lastReport = now;
+          const seconds = Math.max(0.05, (now - startTime) / 1000);
+          const speedMbps = bytesWritten / (1024 * 1024) / seconds;
+          const pct = expectedSize > 0 ? Math.min(100, Math.round((bytesWritten / expectedSize) * 100)) : 50;
+          onProgress(pct, speedMbps);
+        }
+      })
+      .catch((err) => {
+        writeError = err;
+      });
 
-    return { pendingBytes, promise: writeChain };
+    return writeChain;
   }
 
   async function finish() {
     await writeChain;
+    if (writeError) {
+      throw writeError;
+    }
     if (!closed) {
       closed = true;
       handle.close();
@@ -222,7 +247,6 @@ export function createUploadWriter(rawFileName, expectedSize, targetDir, onProgr
     finish,
     abort,
     getUri: () => targetFile.uri,
-    getPendingBytes: () => pendingBytes,
   };
 }
 

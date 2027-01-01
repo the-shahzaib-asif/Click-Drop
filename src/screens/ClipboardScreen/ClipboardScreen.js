@@ -20,7 +20,7 @@ import {
 } from '../../components';
 import { CLIPBOARD_SOURCE, CONNECTION_STATUS } from '../../config/constants';
 import { useServer } from '../../hooks/useLocalServer';
-import { clearClipboard, setClipboardImage } from '../../slices/clipboard/clipboardSlice';
+import { setClipboardImage, setClipboardText } from '../../slices/clipboard/clipboardSlice';
 import { BorderRadius, Colors, Spacing, Typography } from '../../theme';
 
 export default function ClipboardScreen() {
@@ -63,7 +63,7 @@ export default function ClipboardScreen() {
 
   function handleClear() {
     setDraftText('');
-    dispatch(clearClipboard());
+    dispatch(setClipboardText({ text: '', source: null }));
   }
 
   function handleShareImage() {

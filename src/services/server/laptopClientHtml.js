@@ -796,7 +796,13 @@ export const LAPTOP_CLIENT_HTML = `<!DOCTYPE html>
   $('disconnectBtn').addEventListener('click', () => {
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'disconnect' }));
     token = null;
-    if (ws) ws.close();
+    stopPing();
+    if (ws) { try { ws.close(); } catch (e) {} }
+    $('appScreen').classList.add('hidden');
+    $('loginScreen').classList.remove('hidden');
+    pinInputs.forEach((b) => { b.value = ''; });
+    resetLogin('Disconnected. Enter PIN to reconnect.');
+    pinInputs[0].focus();
   });
 
   window.addEventListener('paste', (e) => {
@@ -828,6 +834,7 @@ export const LAPTOP_CLIENT_HTML = `<!DOCTYPE html>
         toast('Screenshot upload failed');
       }
     };
+    xhr.onerror = () => toast('Screenshot upload error');
     xhr.send(blob);
   });
 })();

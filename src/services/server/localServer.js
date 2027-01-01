@@ -1,8 +1,7 @@
 import { Buffer } from 'buffer';
-import { Platform } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import * as Network from 'expo-network';
-import TcpSocket from 'react-native-tcp-socket';
 import { SERVER_CONFIG, WS_MSG } from '../../config/constants';
 import { guessMimeType } from '../../utils/formatters';
 import { generateId, generatePin, generateToken, isPrivateIpv4 } from '../../utils/network';
@@ -30,7 +29,42 @@ import {
   encodeWsJson,
 } from './wsHandler';
 
-const HIGH_WATER_BYTES = 512 * 1024;
+const MAX_WS_PAYLOAD_BYTES = 2 * 1024 * 1024;
+
+// Load native TCP module lazily so Web and Expo Go never crash on missing TcpSockets
+function getTcpSocket() {
+  if (Platform.OS === 'web' || !NativeModules.TcpSockets) {
+    return null;
+  }
+  try {
+    const mod = require('react-native-tcp-socket');
+    return mod.default || mod;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Safely write to a socket without throwing if the client already disconnected
+function safeWrite(socket, data) {
+  if (!socket || socket.destroyed) return false;
+  try {
+    return socket.write(data);
+  } catch (e) {
+    return false;
+  }
+}
+
+// Safely end a socket with optional final payload
+function safeEnd(socket, data) {
+  if (!socket || socket.destroyed) return;
+  try {
+    if (data !== undefined) {
+      socket.end(data);
+    } else {
+      socket.end();
+    }
+  } catch (e) {}
+}
 
 let tcpServer = null;
 let currentPort = SERVER_CONFIG.PORT;
@@ -89,16 +123,20 @@ function sendWs(message) {
   if (!clientSocket || clientSocket.destroyed) {
     return false;
   }
-  try {
-    clientSocket.write(encodeWsJson(message));
+  const ok = safeWrite(clientSocket, encodeWsJson(message));
+  if (ok !== false || (clientSocket && !clientSocket.destroyed)) {
     resetInactivityTimer();
     return true;
-  } catch (e) {
-    return false;
   }
+  return false;
 }
 
 function bindOnPort(port) {
+  const TcpSocket = getTcpSocket();
+  if (!TcpSocket) {
+    return Promise.reject(new Error('Native TCP module missing. Use Android APK or Dev Build.'));
+  }
+
   return new Promise((resolve, reject) => {
     const server = TcpSocket.createServer((socket) => {
       handleConnection(socket);
@@ -119,8 +157,8 @@ function bindOnPort(port) {
 
 // Start the single local TCP server (tries 8080, falls back to 8081)
 export async function startLocalServer() {
-  if (Platform.OS === 'web') {
-    throw new Error('Local TCP server runs on Android devices only.');
+  if (Platform.OS === 'web' || !NativeModules.TcpSockets) {
+    throw new Error('Local server requires the installed Android APK or Dev Build.');
   }
 
   await stopLocalServer();
@@ -167,11 +205,9 @@ export function disconnectClient(keepWaiting = true) {
   wrongPinAttempts = 0;
 
   if (old && !old.destroyed) {
-    try {
-      old.write(encodeWsJson({ type: WS_MSG.DISCONNECT }));
-      old.write(encodeWsFrame('', 0x8));
-      old.end();
-    } catch (e) {}
+    safeWrite(old, encodeWsJson({ type: WS_MSG.DISCONNECT }));
+    safeWrite(old, encodeWsFrame('', 0x8));
+    safeEnd(old);
   }
 
   if (callbacks.onDisconnected) {
@@ -334,7 +370,8 @@ function handleConnection(socket) {
         }
         mode = 'upgrading';
         const acceptKey = await computeAcceptKey(key);
-        socket.write(buildWsHandshakeResponse(acceptKey));
+        if (socket.destroyed) return;
+        safeWrite(socket, buildWsHandshakeResponse(acceptKey));
         mode = 'ws';
         if (extraBody.length > 0) {
           wsBuffer = Buffer.concat([extraBody, wsBuffer]);
@@ -382,12 +419,14 @@ function handleConnection(socket) {
       }
 
       resetInactivityTimer();
-      const head = buildHeadersOnly(200, 'OK', {
+      const downloadHeaders = {
         'Content-Type': fileInfo.mimeType || 'application/octet-stream',
         'Content-Disposition': `attachment; filename="${fileInfo.name}"`,
-        'Content-Length': fileInfo.size,
-      });
-      socket.write(head);
+      };
+      if (fileInfo.size > 0) {
+        downloadHeaders['Content-Length'] = fileInfo.size;
+      }
+      safeWrite(socket, buildHeadersOnly(200, 'OK', downloadHeaders));
 
       streamFileToSocket(
         socket,
@@ -506,18 +545,14 @@ function handleConnection(socket) {
 
     resetInactivityTimer();
     const state = uploadState;
-    state.received += chunk.length;
-
-    const { pendingBytes, promise } = state.writer.writeChunk(chunk);
-    // Pause incoming TCP flow if disk writes fall behind
-    if (pendingBytes > HIGH_WATER_BYTES) {
-      socket.pause();
-      promise.finally(() => {
-        if (!socket.destroyed && state.writer.getPendingBytes() <= HIGH_WATER_BYTES / 2) {
-          socket.resume();
-        }
-      });
+    // Clamp trailing bytes if sender exceeds declared Content-Length
+    let data = chunk;
+    if (state.expectedSize > 0 && state.received + data.length > state.expectedSize) {
+      data = data.subarray(0, state.expectedSize - state.received);
     }
+    state.received += data.length;
+    // Avoid socket.pause()/resume() due to negative offset bug in react-native-tcp-socket@6.4.5
+    state.writer.writeChunk(data);
 
     if (state.received >= state.expectedSize) {
       state.finishing = true;
@@ -552,6 +587,10 @@ function handleConnection(socket) {
 
   function processWsBuffer() {
     while (wsBuffer.length > 0) {
+      if (wsBuffer.length > MAX_WS_PAYLOAD_BYTES) {
+        socket.destroy();
+        return;
+      }
       const frame = decodeWsFrame(wsBuffer);
       if (!frame) {
         return;
@@ -560,16 +599,14 @@ function handleConnection(socket) {
 
       // Handle close frame (0x8)
       if (frame.opcode === 0x8) {
-        try {
-          socket.write(encodeWsFrame('', 0x8));
-          socket.end();
-        } catch (e) {}
+        safeWrite(socket, encodeWsFrame('', 0x8));
+        safeEnd(socket);
         return;
       }
 
       // Handle ping frame (0x9) with pong (0xA)
       if (frame.opcode === 0x9) {
-        socket.write(encodeWsFrame(frame.payload, 0xA));
+        safeWrite(socket, encodeWsFrame(frame.payload, 0xA));
         continue;
       }
 
@@ -594,20 +631,22 @@ function handleConnection(socket) {
     // Require PIN authentication before accepting any other message
     if (msg.type === WS_MSG.AUTH) {
       if (clientSocket && clientSocket !== socket) {
-        socket.write(
+        safeWrite(
+          socket,
           encodeWsJson({
             type: WS_MSG.BUSY,
             message: 'Another device is already connected.',
           })
         );
-        socket.end();
+        safeEnd(socket);
         return;
       }
 
-      if (String(msg.pin || '') !== currentPin) {
+      if (String(msg.pin || '').trim() !== currentPin) {
         wrongPinAttempts += 1;
         const locked = wrongPinAttempts >= SERVER_CONFIG.MAX_PIN_ATTEMPTS;
-        socket.write(
+        safeWrite(
+          socket,
           encodeWsJson({
             type: WS_MSG.AUTH_ERROR,
             message: locked
@@ -616,7 +655,7 @@ function handleConnection(socket) {
           })
         );
         if (locked) {
-          socket.end();
+          safeEnd(socket);
         }
         return;
       }
@@ -626,7 +665,7 @@ function handleConnection(socket) {
       sessionToken = generateToken(16, Crypto.getRandomBytes);
       resetInactivityTimer();
 
-      socket.write(encodeWsJson({ type: WS_MSG.AUTH_OK, token: sessionToken }));
+      safeWrite(socket, encodeWsJson({ type: WS_MSG.AUTH_OK, token: sessionToken }));
       if (callbacks.onConnected) {
         callbacks.onConnected({
           sessionToken,

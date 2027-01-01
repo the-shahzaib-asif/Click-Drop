@@ -156,7 +156,7 @@ export default function ConnectScreen({ navigation }) {
               style={styles.liveBanner}
             >
               <View style={styles.liveLeft}>
-                <PulseHero icon="wifi" active color={Colors.textWhite} />
+                <PulseHero icon="wifi" active compact color={Colors.textWhite} />
               </View>
               <View style={styles.liveTextBox}>
                 <Text style={styles.liveTitle}>Waiting for laptop</Text>
@@ -406,7 +406,7 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
     ...Shadows.hero,
   },
-  liveLeft: { width: 92, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  liveLeft: { width: 78, height: 78, alignItems: 'center', justifyContent: 'center' },
   liveTextBox: { flex: 1 },
   liveTitle: {
     fontSize: Typography.size.lg,

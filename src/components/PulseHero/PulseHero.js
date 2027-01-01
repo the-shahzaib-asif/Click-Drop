@@ -4,7 +4,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../../theme';
 
 // Animated radar rings for the hero card on ConnectScreen
-export default function PulseHero({ icon = 'laptop-outline', active = false, color = Colors.textWhite }) {
+export default function PulseHero({
+  icon = 'laptop-outline',
+  active = false,
+  compact = false,
+  color = Colors.textWhite,
+}) {
   const pulseAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -36,11 +41,12 @@ export default function PulseHero({ icon = 'laptop-outline', active = false, col
   });
 
   return (
-    <View style={styles.wrapper}>
+    <View style={[styles.wrapper, compact && styles.wrapperCompact]}>
       {active ? (
         <Animated.View
           style={[
             styles.pulseRing,
+            compact && styles.pulseRingCompact,
             {
               transform: [{ scale: ringScale }],
               opacity: ringOpacity,
@@ -49,9 +55,9 @@ export default function PulseHero({ icon = 'laptop-outline', active = false, col
         />
       ) : null}
 
-      <View style={styles.outerCircle}>
-        <View style={styles.innerCircle}>
-          <Ionicons name={icon} size={30} color={color} />
+      <View style={[styles.outerCircle, compact && styles.outerCircleCompact]}>
+        <View style={[styles.innerCircle, compact && styles.innerCircleCompact]}>
+          <Ionicons name={icon} size={compact ? 22 : 30} color={color} />
         </View>
       </View>
     </View>
@@ -87,5 +93,24 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.22)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  wrapperCompact: {
+    width: 76,
+    height: 76,
+  },
+  pulseRingCompact: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+  },
+  outerCircleCompact: {
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+  },
+  innerCircleCompact: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
   },
 });
