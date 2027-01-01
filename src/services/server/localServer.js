@@ -389,7 +389,8 @@ function handleConnection(socket) {
 
     // 2. Serve the static laptop web dashboard
     if (req.method === 'GET' && (req.path === '/' || req.path === '/index.html')) {
-      socket.end(
+      safeEnd(
+        socket,
         buildHttpResponse(
           200,
           'OK',
@@ -402,7 +403,13 @@ function handleConnection(socket) {
 
     // 3. Tiny health check endpoint
     if (req.method === 'GET' && req.path === '/health') {
-      socket.end(buildJsonResponse(200, 'OK', { ok: true }));
+      safeEnd(socket, buildJsonResponse(200, 'OK', { ok: true }));
+      return;
+    }
+
+    // 3b. Silence browser favicon 404 requests
+    if (req.method === 'GET' && req.path === '/favicon.ico') {
+      safeEnd(socket, buildHeadersOnly(204, 'No Content'));
       return;
     }
 
@@ -466,12 +473,12 @@ function handleConnection(socket) {
         imgHeaders['Content-Length'] = clipboardImageMeta.size;
       }
       const head = buildHeadersOnly(200, 'OK', imgHeaders);
-      socket.write(head);
+      safeWrite(socket, head);
       streamFileToSocket(
         socket,
         clipboardImageMeta,
         null,
-        () => socket.end(),
+        () => safeEnd(socket),
         () => socket.destroy()
       );
       return;
@@ -572,7 +579,7 @@ function handleConnection(socket) {
             }
             sendWs({ type: WS_MSG.FILE_RECEIVED, id: state.transferId, name: saved.name });
           }
-          socket.end(buildJsonResponse(200, 'OK', { ok: true, name: saved.name }));
+          safeEnd(socket, buildJsonResponse(200, 'OK', { ok: true, name: saved.name }));
         })
         .catch((err) => {
           state.writer.abort();
@@ -580,7 +587,7 @@ function handleConnection(socket) {
           if (!state.isClipImage && callbacks.onTransferFail) {
             callbacks.onTransferFail(state.transferId, err?.message || 'Save failed');
           }
-          socket.end(buildJsonResponse(500, 'Server Error', { error: 'Save failed' }));
+          safeEnd(socket, buildJsonResponse(500, 'Server Error', { error: 'Save failed' }));
         });
     }
   }
@@ -686,7 +693,7 @@ function handleConnection(socket) {
     }
 
     if (msg.type === WS_MSG.PING) {
-      socket.write(encodeWsJson({ type: WS_MSG.PONG }));
+      safeWrite(socket, encodeWsJson({ type: WS_MSG.PONG }));
       return;
     }
 

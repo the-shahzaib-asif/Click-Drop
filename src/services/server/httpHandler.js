@@ -21,11 +21,12 @@ function safeDecode(value) {
 
 // Parse raw HTTP header bytes into method, path, query map, and lowercase headers
 export function parseHttpHeaders(headerBuffer) {
+  // Ensure Buffer methods exist even if a plain Uint8Array is passed on Hermes
   const safeBuffer = Buffer.isBuffer(headerBuffer) ? headerBuffer : Buffer.from(headerBuffer);
   const text = safeBuffer.toString('utf8');
-  const lines = text.split('\r\n');
+  const lines = text.split(/\r?\n/);
   const requestLine = (lines[0] || '').trim();
-  const [method = 'GET', rawTarget = '/'] = requestLine.split(' ');
+  const [method = 'GET', rawTarget = '/'] = requestLine.split(/\s+/);
 
   const qIndex = rawTarget.indexOf('?');
   const path = qIndex === -1 ? rawTarget : rawTarget.slice(0, qIndex);
