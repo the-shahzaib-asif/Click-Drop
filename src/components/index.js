@@ -8,3 +8,4 @@ export { default as ProgressBar } from './ProgressBar/ProgressBar';
 export { default as EmptyState } from './EmptyState/EmptyState';
 export { default as PulseHero } from './PulseHero/PulseHero';
 export { default as ToastBanner } from './ToastBanner/ToastBanner';
+export { default as SplashScreen } from './SplashScreen/SplashScreen';
