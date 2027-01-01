@@ -233,6 +233,48 @@ export const LAPTOP_CLIENT_HTML = `<!DOCTYPE html>
     border-radius: 999px;
     transition: width 0.12s;
   }
+  .progress-fill.done { background: linear-gradient(90deg, #16a34a, #22c55e); }
+  .spinner {
+    width: 14px;
+    height: 14px;
+    border: 2px solid #cbd5e1;
+    border-top-color: var(--primary);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .progress-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .progress-left span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .live-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 700;
+    color: var(--success); background: var(--success-bg);
+    padding: 3px 9px; border-radius: 999px;
+  }
+  .live-dot { width: 6px; height: 6px; border-radius: 50%; background: #16a34a; }
+  .badge-row { display: flex; align-items: center; gap: 6px; }
+  .clip-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 9px 10px; border-radius: 10px; background: var(--input); margin-top: 6px;
+  }
+  .clip-row:hover { background: var(--primary-light); }
+  .clip-main { flex: 1; min-width: 0; cursor: pointer; font-size: 13px; word-break: break-word; }
+  .clip-del {
+    border: none; background: var(--danger-bg); color: var(--danger);
+    width: 24px; height: 24px; border-radius: 50%;
+    font-size: 14px; font-weight: 700; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .clip-del:hover { opacity: 0.85; }
+  .link-clear {
+    border: none; background: transparent; color: var(--danger);
+    font-size: 12px; font-weight: 700; cursor: pointer; padding: 3px 6px;
+  }
+  .img-actions { display: flex; gap: 8px; }
+  .img-actions .btn { flex: 1; text-align: center; text-decoration: none; padding: 11px 14px; }
+  .btn-dl.busy { opacity: 0.7; pointer-events: none; }
 
   .list-item {
     display: flex;
@@ -389,7 +431,10 @@ export const LAPTOP_CLIENT_HTML = `<!DOCTYPE html>
 
             <div id="uploadBox" class="progress-wrap hidden">
               <div class="progress-meta">
-                <span id="uploadName">Uploading...</span>
+                <div class="progress-left">
+                  <span id="uploadSpinner" class="spinner"></span>
+                  <span id="uploadName">Uploading...</span>
+                </div>
                 <span id="uploadStat">0%</span>
               </div>
               <div class="progress-track"><div id="uploadFill" class="progress-fill"></div></div>
@@ -415,13 +460,16 @@ export const LAPTOP_CLIENT_HTML = `<!DOCTYPE html>
           <div class="card">
             <div class="card-title">
               <span>Shared Clipboard</span>
-              <span id="clipSource" class="badge badge-sent hidden"></span>
+              <div class="badge-row">
+                <span class="live-pill"><span class="live-dot"></span>Live sync</span>
+                <span id="clipSource" class="badge badge-sent hidden"></span>
+              </div>
             </div>
-            <textarea id="clipText" placeholder="Type or paste a link, code, or note..."></textarea>
+            <textarea id="clipText" placeholder="Type or paste — syncs live to your phone as you type..."></textarea>
             <div class="btn-row">
-              <button id="sendClipBtn" class="btn btn-primary">Send to Phone</button>
+              <button id="sendClipBtn" class="btn btn-primary">Save &amp; Send</button>
               <button id="copyClipBtn" class="btn btn-tonal">Copy</button>
-              <button id="clearClipBtn" class="btn btn-ghost">Clear</button>
+              <button id="clearClipBtn" class="btn btn-danger">Clear</button>
             </div>
           </div>
 
@@ -430,12 +478,18 @@ export const LAPTOP_CLIENT_HTML = `<!DOCTYPE html>
             <div id="clipImageEmpty" class="empty">Press <strong>Ctrl+V</strong> with a screenshot copied to share it instantly.</div>
             <div id="clipImageBox" class="hidden">
               <img id="clipImageEl" class="img-preview" alt="Shared clipboard screenshot" />
-              <a id="downloadImgLink" class="btn btn-tonal btn-full" style="display:block;text-align:center;text-decoration:none;" download="clipboard-image.png">Download Image</a>
+              <div class="img-actions">
+                <a id="downloadImgLink" class="btn btn-tonal" download="clipboard-image.png">Download Image</a>
+                <button id="removeImgBtn" type="button" class="btn btn-danger">Remove</button>
+              </div>
             </div>
           </div>
 
           <div class="card">
-            <div class="card-title">Recent Clips</div>
+            <div class="card-title">
+              <span>Recent Clips</span>
+              <button id="clearClipsBtn" type="button" class="link-clear hidden">Clear all</button>
+            </div>
             <div id="clipsList"><div class="empty">No clips yet.</div></div>
           </div>
         </div>
@@ -455,6 +509,8 @@ export const LAPTOP_CLIENT_HTML = `<!DOCTYPE html>
   let clips = [];
   let uploadQueue = [];
   let uploading = false;
+  let liveSyncTimer = null;
+  let hideUploadTimer = null;
 
   const $ = (id) => document.getElementById(id);
   const pinInputs = Array.from(document.querySelectorAll('.pin-input'));
@@ -586,16 +642,41 @@ export const LAPTOP_CLIENT_HTML = `<!DOCTYPE html>
       return;
     }
     if (msg.type === 'clipboard_text') {
-      $('clipText').value = msg.text || '';
-      setSourceBadge('From Phone');
-      addClip(msg.text || '');
-      toast('Clipboard updated from phone');
+      clearTimeout(liveSyncTimer);
+      const val = msg.text || '';
+      $('clipText').value = val;
+      if (val.trim()) setSourceBadge('From Phone');
+      else hideSourceBadge();
+      if (msg.addToHistory !== false && val.trim()) {
+        addClip(val, 'Phone', msg.id);
+        toast('Clipboard updated from phone');
+      }
+      return;
+    }
+    if (msg.type === 'clipboard_clear') {
+      clearTimeout(liveSyncTimer);
+      $('clipText').value = '';
+      hideSourceBadge();
       return;
     }
     if (msg.type === 'clipboard_image') {
       const imgUrl = '/clipboard-image?token=' + encodeURIComponent(token) + '&t=' + Date.now();
       showClipboardImage(imgUrl, msg.name || 'clipboard-image.png');
       toast('Image received from phone');
+      return;
+    }
+    if (msg.type === 'clipboard_image_clear') {
+      hideClipboardImage();
+      return;
+    }
+    if (msg.type === 'clipboard_clip_remove') {
+      clips = clips.filter((c) => c.id !== msg.id);
+      renderClips();
+      return;
+    }
+    if (msg.type === 'clipboard_history_clear') {
+      clips = [];
+      renderClips();
       return;
     }
     if (msg.type === 'disconnect') {
@@ -612,6 +693,12 @@ export const LAPTOP_CLIENT_HTML = `<!DOCTYPE html>
     el.textContent = text;
     el.classList.remove('hidden');
   }
+  function hideSourceBadge() {
+    $('clipSource').classList.add('hidden');
+  }
+  function makeClipId() {
+    return 'clip-' + Date.now() + '-' + Math.floor(Math.random() * 100000);
+  }
 
   function renderOffers() {
     $('offerCount').textContent = offers.length;
@@ -620,14 +707,26 @@ export const LAPTOP_CLIENT_HTML = `<!DOCTYPE html>
       box.innerHTML = '<div class="empty">Files shared from your phone will appear here.</div>';
       return;
     }
-    box.innerHTML = offers.map((f) => {
+    box.innerHTML = offers.map((f, idx) => {
       const url = '/download?id=' + encodeURIComponent(f.id) + '&token=' + encodeURIComponent(token);
       return '<div class="list-item">' +
         '<div class="item-info"><div class="item-name">' + escapeHtml(f.name) + '</div>' +
         '<div class="item-sub">' + formatBytes(f.size) + '</div></div>' +
-        '<a class="btn btn-tonal" style="text-decoration:none;padding:8px 14px;" href="' + url + '" download="' + escapeHtml(f.name) + '">Download</a>' +
+        '<a class="btn btn-tonal btn-dl" data-idx="' + idx + '" style="text-decoration:none;padding:8px 14px;" href="' + url + '" download="' + escapeHtml(f.name) + '">Download</a>' +
       '</div>';
     }).join('');
+    box.querySelectorAll('.btn-dl').forEach((link) => {
+      link.addEventListener('click', () => {
+        const name = offers[Number(link.dataset.idx)]?.name || 'file';
+        link.textContent = 'Downloading...';
+        link.classList.add('busy');
+        toast('Downloading: ' + name);
+        setTimeout(() => {
+          link.textContent = 'Download again';
+          link.classList.remove('busy');
+        }, 2500);
+      });
+    });
   }
 
   function renderHistory() {
@@ -646,20 +745,50 @@ export const LAPTOP_CLIENT_HTML = `<!DOCTYPE html>
     }).join('');
   }
 
-  function addClip(text) {
+  function addClip(text, sourceLabel, clipId) {
     const t = (text || '').trim();
-    if (!t || clips[0] === t) return;
-    clips.unshift(t);
-    if (clips.length > 10) clips.pop();
+    if (!t || (clips[0] && clips[0].text === t)) return;
+    clips.unshift({ id: clipId || makeClipId(), text: t, source: sourceLabel || 'Laptop' });
+    if (clips.length > 20) clips.pop();
+    renderClips();
+  }
+
+  function renderClips() {
     const box = $('clipsList');
+    const clearBtn = $('clearClipsBtn');
+    if (clips.length === 0) {
+      box.innerHTML = '<div class="empty">No clips yet.</div>';
+      clearBtn.classList.add('hidden');
+      return;
+    }
+    clearBtn.classList.remove('hidden');
     box.innerHTML = clips.map((c, idx) =>
-      '<div class="clip-item" data-idx="' + idx + '">' + escapeHtml(c.slice(0, 140)) + '</div>'
+      '<div class="clip-row">' +
+        '<div class="clip-main" data-idx="' + idx + '">' + escapeHtml(c.text.slice(0, 160)) + '</div>' +
+        '<span class="badge ' + (c.source === 'Phone' ? 'badge-sent' : 'badge-recv') + '">' + escapeHtml(c.source || 'Laptop') + '</span>' +
+        '<button type="button" class="clip-del" data-del="' + escapeHtml(c.id) + '" title="Remove clip">&times;</button>' +
+      '</div>'
     ).join('');
-    box.querySelectorAll('.clip-item').forEach((el) => {
+    box.querySelectorAll('.clip-main').forEach((el) => {
       el.addEventListener('click', () => {
-        const val = clips[Number(el.dataset.idx)];
-        $('clipText').value = val;
-        copyTextSafe(val);
+        const entry = clips[Number(el.dataset.idx)];
+        if (!entry) return;
+        $('clipText').value = entry.text;
+        copyTextSafe(entry.text);
+        if (ws && ws.readyState === 1) {
+          ws.send(JSON.stringify({ type: 'clipboard_text', text: entry.text, addToHistory: false }));
+        }
+      });
+    });
+    box.querySelectorAll('.clip-del').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.del;
+        clips = clips.filter((c) => c.id !== id);
+        renderClips();
+        if (ws && ws.readyState === 1) {
+          ws.send(JSON.stringify({ type: 'clipboard_clip_remove', id }));
+        }
+        toast('Clip removed');
       });
     });
   }
@@ -670,6 +799,12 @@ export const LAPTOP_CLIENT_HTML = `<!DOCTYPE html>
     $('clipImageEl').src = url;
     $('downloadImgLink').href = url;
     $('downloadImgLink').download = name;
+  }
+
+  function hideClipboardImage() {
+    $('clipImageBox').classList.add('hidden');
+    $('clipImageEmpty').classList.remove('hidden');
+    $('clipImageEl').removeAttribute('src');
   }
 
   function escapeHtml(str) {
@@ -733,12 +868,16 @@ export const LAPTOP_CLIENT_HTML = `<!DOCTYPE html>
 
   function uploadOneFile(file) {
     return new Promise((resolve) => {
+      clearTimeout(hideUploadTimer);
       const box = $('uploadBox');
       const fill = $('uploadFill');
+      const spin = $('uploadSpinner');
       box.classList.remove('hidden');
-      $('uploadName').textContent = file.name;
+      spin.classList.remove('hidden');
+      fill.classList.remove('done');
+      $('uploadName').textContent = 'Sending ' + file.name + '...';
       $('uploadStat').textContent = '0%';
-      fill.style.width = '0%';
+      fill.style.width = '8%';
 
       const start = Date.now();
       const xhr = new XMLHttpRequest();
@@ -760,20 +899,29 @@ export const LAPTOP_CLIENT_HTML = `<!DOCTYPE html>
       };
 
       xhr.onload = () => {
+        spin.classList.add('hidden');
         if (xhr.status >= 200 && xhr.status < 300) {
+          fill.style.width = '100%';
+          fill.classList.add('done');
+          $('uploadName').textContent = 'Sent: ' + file.name;
+          $('uploadStat').textContent = '100% Done';
           history.unshift({ name: file.name, size: file.size, dir: 'To Phone' });
           renderHistory();
           toast('Sent to phone: ' + file.name);
         } else {
+          $('uploadName').textContent = 'Failed: ' + file.name;
+          $('uploadStat').textContent = 'Error';
           toast('Upload failed: ' + file.name);
         }
-        setTimeout(() => box.classList.add('hidden'), 1200);
+        hideUploadTimer = setTimeout(() => box.classList.add('hidden'), 2200);
         resolve();
       };
 
       xhr.onerror = () => {
+        spin.classList.add('hidden');
+        $('uploadName').textContent = 'Error: ' + file.name;
         toast('Upload error: ' + file.name);
-        box.classList.add('hidden');
+        hideUploadTimer = setTimeout(() => box.classList.add('hidden'), 2200);
         resolve();
       };
 
@@ -781,17 +929,58 @@ export const LAPTOP_CLIENT_HTML = `<!DOCTYPE html>
     });
   }
 
-  // Clipboard actions + Ctrl+V screenshot paste
+  // Live typing sync (200ms debounce) — updates phone screen in real time without spamming history
+  $('clipText').addEventListener('input', () => {
+    const val = $('clipText').value;
+    if (val.trim()) setSourceBadge('From Laptop');
+    else hideSourceBadge();
+    clearTimeout(liveSyncTimer);
+    liveSyncTimer = setTimeout(() => {
+      if (!ws || ws.readyState !== 1) return;
+      if (val.length === 0) {
+        ws.send(JSON.stringify({ type: 'clipboard_clear' }));
+      } else {
+        ws.send(JSON.stringify({ type: 'clipboard_text', text: val, addToHistory: false }));
+      }
+    }, 200);
+  });
+
+  // Explicit Save & Send saves one clean entry to Recent Clips on both sides
   $('sendClipBtn').addEventListener('click', () => {
+    clearTimeout(liveSyncTimer);
     const val = $('clipText').value.trim();
     if (!val || !ws || ws.readyState !== 1) return;
-    ws.send(JSON.stringify({ type: 'clipboard_text', text: val }));
+    const clipId = makeClipId();
+    ws.send(JSON.stringify({ type: 'clipboard_text', text: val, addToHistory: true, id: clipId }));
     setSourceBadge('From Laptop');
-    addClip(val);
-    toast('Sent text to phone');
+    addClip(val, 'Laptop', clipId);
+    toast('Saved & sent to phone');
   });
   $('copyClipBtn').addEventListener('click', () => copyTextSafe($('clipText').value));
-  $('clearClipBtn').addEventListener('click', () => { $('clipText').value = ''; });
+  $('clearClipBtn').addEventListener('click', () => {
+    clearTimeout(liveSyncTimer);
+    $('clipText').value = '';
+    hideSourceBadge();
+    if (ws && ws.readyState === 1) {
+      ws.send(JSON.stringify({ type: 'clipboard_clear' }));
+    }
+    toast('Cleared on laptop & phone');
+  });
+  $('removeImgBtn').addEventListener('click', () => {
+    hideClipboardImage();
+    if (ws && ws.readyState === 1) {
+      ws.send(JSON.stringify({ type: 'clipboard_image_clear' }));
+    }
+    toast('Screenshot removed');
+  });
+  $('clearClipsBtn').addEventListener('click', () => {
+    clips = [];
+    renderClips();
+    if (ws && ws.readyState === 1) {
+      ws.send(JSON.stringify({ type: 'clipboard_history_clear' }));
+    }
+    toast('All clips cleared');
+  });
 
   $('disconnectBtn').addEventListener('click', () => {
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'disconnect' }));
@@ -824,6 +1013,7 @@ export const LAPTOP_CLIENT_HTML = `<!DOCTYPE html>
       '&token=' + encodeURIComponent(token);
 
     xhr.open('POST', url, true);
+    toast('Sending screenshot...');
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) {
         const reader = new FileReader();

@@ -247,12 +247,35 @@ export function notifyFileOffer(fileInfo) {
   });
 }
 
-// Push text clipboard updates to the connected browser
-export function sendClipboardTextToLaptop(text) {
+// Push live or saved text clipboard updates to the connected browser
+export function sendClipboardTextToLaptop(text, options = {}) {
   return sendWs({
     type: WS_MSG.CLIPBOARD_TEXT,
     text: String(text || ''),
+    addToHistory: options.addToHistory !== false,
+    id: options.id || null,
   });
+}
+
+// Clear the shared clipboard text box on the connected browser
+export function sendClipboardClearToLaptop() {
+  return sendWs({ type: WS_MSG.CLIPBOARD_CLEAR });
+}
+
+// Remove the shared clipboard image on the server and connected browser
+export function sendClipboardImageClearToLaptop() {
+  clipboardImageMeta = null;
+  return sendWs({ type: WS_MSG.CLIPBOARD_IMAGE_CLEAR });
+}
+
+// Remove one saved clip entry on the connected browser
+export function sendClipRemoveToLaptop(id) {
+  return sendWs({ type: WS_MSG.CLIPBOARD_CLIP_REMOVE, id: String(id || '') });
+}
+
+// Clear all saved clip history entries on the connected browser
+export function sendClipHistoryClearToLaptop() {
+  return sendWs({ type: WS_MSG.CLIPBOARD_HISTORY_CLEAR });
 }
 
 // Register a phone-picked image so the browser can fetch it over HTTP
@@ -434,6 +457,10 @@ function handleConnection(socket) {
         downloadHeaders['Content-Length'] = fileInfo.size;
       }
       safeWrite(socket, buildHeadersOnly(200, 'OK', downloadHeaders));
+      // Show active download progress right away even for fast small files
+      if (callbacks.onTransferProgress) {
+        callbacks.onTransferProgress(fileInfo.id, 5, 0);
+      }
 
       streamFileToSocket(
         socket,
@@ -514,6 +541,9 @@ function handleConnection(socket) {
           mimeType,
           direction: 'received',
         });
+        if (callbacks.onTransferProgress) {
+          callbacks.onTransferProgress(transferId, 5, 0);
+        }
       }
 
       const writer = createUploadWriter(fileName, expectedSize, targetDir, (pct, speedMbps) => {
@@ -699,7 +729,39 @@ function handleConnection(socket) {
 
     if (msg.type === WS_MSG.CLIPBOARD_TEXT) {
       if (callbacks.onClipboardText) {
-        callbacks.onClipboardText(String(msg.text || ''));
+        callbacks.onClipboardText(String(msg.text || ''), {
+          addToHistory: msg.addToHistory !== false,
+          id: msg.id || null,
+        });
+      }
+      return;
+    }
+
+    if (msg.type === WS_MSG.CLIPBOARD_CLEAR) {
+      if (callbacks.onClipboardClear) {
+        callbacks.onClipboardClear();
+      }
+      return;
+    }
+
+    if (msg.type === WS_MSG.CLIPBOARD_IMAGE_CLEAR) {
+      clipboardImageMeta = null;
+      if (callbacks.onClipboardImageClear) {
+        callbacks.onClipboardImageClear();
+      }
+      return;
+    }
+
+    if (msg.type === WS_MSG.CLIPBOARD_CLIP_REMOVE) {
+      if (callbacks.onClipboardClipRemove) {
+        callbacks.onClipboardClipRemove(String(msg.id || ''));
+      }
+      return;
+    }
+
+    if (msg.type === WS_MSG.CLIPBOARD_HISTORY_CLEAR) {
+      if (callbacks.onClipboardHistoryClear) {
+        callbacks.onClipboardHistoryClear();
       }
       return;
     }

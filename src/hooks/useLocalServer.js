@@ -6,6 +6,8 @@ import { ToastBanner } from '../components';
 import { CLIPBOARD_SOURCE, CONNECTION_STATUS, TRANSFER_DIRECTION } from '../config/constants';
 import {
   clearClipboard,
+  clearClipboardHistory,
+  removeClipboardHistoryItem,
   setClipboardImage,
   setClipboardText,
 } from '../slices/clipboard/clipboardSlice';
@@ -34,6 +36,10 @@ import {
   isClientConnected,
   isServerRunning,
   notifyFileOffer,
+  sendClipHistoryClearToLaptop,
+  sendClipRemoveToLaptop,
+  sendClipboardClearToLaptop,
+  sendClipboardImageClearToLaptop,
   sendClipboardImageToLaptop,
   sendClipboardTextToLaptop,
   setServerCallbacks,
@@ -47,6 +53,7 @@ import {
   pickImageToShare,
   shareReceivedFile,
 } from '../services/transfer/fileTransferService';
+import { generateId } from '../utils/network';
 
 const ServerContext = createContext(null);
 const KEEP_AWAKE_TAG = 'click-and-drop-session';
@@ -58,6 +65,8 @@ export function ServerProvider({ navigationRef, children }) {
   const [toast, setToast] = useState({ message: '', type: 'info' });
   const [isFallbackIp, setIsFallbackIp] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
+  const [isPickingFile, setIsPickingFile] = useState(false);
+  const [isPickingImage, setIsPickingImage] = useState(false);
 
   const toastTimerRef = useRef(null);
   const lastClipRef = useRef('');
@@ -115,15 +124,47 @@ export function ServerProvider({ navigationRef, children }) {
         dispatch(failTransfer({ id, error }));
         showToast(error || 'Transfer failed', 'error');
       },
-      onClipboardText: (text) => {
+      onClipboardText: (text, meta = {}) => {
+        const addToHistory = meta.addToHistory !== false;
         lastClipRef.current = text;
-        dispatch(setClipboardText({ text, source: CLIPBOARD_SOURCE.LAPTOP }));
-        copyTextToPhoneClipboard(text);
-        showToast('Clipboard synced from laptop', 'info');
+        dispatch(
+          setClipboardText({
+            text,
+            source: CLIPBOARD_SOURCE.LAPTOP,
+            addToHistory,
+            id: meta.id || null,
+            isRemote: true,
+          })
+        );
+        // Only overwrite Android OS clipboard on explicit send/paste, not live typing
+        if (addToHistory && text.trim()) {
+          copyTextToPhoneClipboard(text);
+          showToast('Clipboard synced from laptop', 'info');
+        }
+      },
+      onClipboardClear: () => {
+        lastClipRef.current = '';
+        dispatch(
+          setClipboardText({
+            text: '',
+            source: null,
+            addToHistory: false,
+            isRemote: true,
+          })
+        );
       },
       onClipboardImage: (imageUri) => {
         dispatch(setClipboardImage({ imageUri, source: CLIPBOARD_SOURCE.LAPTOP }));
         showToast('Screenshot received from laptop', 'success');
+      },
+      onClipboardImageClear: () => {
+        dispatch(setClipboardImage({ imageUri: null, source: null }));
+      },
+      onClipboardClipRemove: (id) => {
+        dispatch(removeClipboardHistoryItem(id));
+      },
+      onClipboardHistoryClear: () => {
+        dispatch(clearClipboardHistory());
       },
       onActivity: () => {
         dispatch(touchActivity());
@@ -168,9 +209,18 @@ export function ServerProvider({ navigationRef, children }) {
       }
       const clipText = await readPhoneClipboardText();
       if (clipText && clipText !== lastClipRef.current) {
+        const clipId = generateId('clip');
         lastClipRef.current = clipText;
-        dispatch(setClipboardText({ text: clipText, source: CLIPBOARD_SOURCE.PHONE }));
-        sendClipboardTextToLaptop(clipText);
+        dispatch(
+          setClipboardText({
+            text: clipText,
+            source: CLIPBOARD_SOURCE.PHONE,
+            addToHistory: true,
+            id: clipId,
+            isRemote: true,
+          })
+        );
+        sendClipboardTextToLaptop(clipText, { addToHistory: true, id: clipId });
         showToast('Copied text sent to laptop', 'info');
       }
     });
@@ -249,6 +299,8 @@ export function ServerProvider({ navigationRef, children }) {
   }, [dispatch, showToast]);
 
   const pickAndSendFile = useCallback(async () => {
+    if (isPickingFile) return;
+    setIsPickingFile(true);
     try {
       const fileInfo = await pickFileToShare();
       if (!fileInfo) return;
@@ -266,16 +318,20 @@ export function ServerProvider({ navigationRef, children }) {
 
       const sent = notifyFileOffer(fileInfo);
       if (sent) {
-        showToast(`Offered ${fileInfo.name} to laptop`, 'success');
+        showToast(`Ready on laptop: ${fileInfo.name}`, 'success');
       } else {
         showToast('No laptop connected yet', 'error');
       }
     } catch (err) {
       showToast(err?.message || 'Could not pick file', 'error');
+    } finally {
+      setIsPickingFile(false);
     }
-  }, [dispatch, showToast]);
+  }, [dispatch, isPickingFile, showToast]);
 
   const pickAndSendClipboardImage = useCallback(async () => {
+    if (isPickingImage) return;
+    setIsPickingImage(true);
     try {
       const img = await pickImageToShare();
       if (!img) return;
@@ -287,9 +343,32 @@ export function ServerProvider({ navigationRef, children }) {
       );
     } catch (err) {
       showToast('Could not pick image', 'error');
+    } finally {
+      setIsPickingImage(false);
     }
-  }, [dispatch, showToast]);
+  }, [dispatch, isPickingImage, showToast]);
 
+  // Stream live typed text to laptop without cluttering history or OS clipboard
+  const syncLiveClipboardText = useCallback(
+    (text) => {
+      const next = String(text || '');
+      lastClipRef.current = next;
+      dispatch(
+        setClipboardText({
+          text: next,
+          source: CLIPBOARD_SOURCE.PHONE,
+          addToHistory: false,
+          isRemote: false,
+        })
+      );
+      if (isClientConnected()) {
+        sendClipboardTextToLaptop(next, { addToHistory: false });
+      }
+    },
+    [dispatch]
+  );
+
+  // Explicitly save text into shared history and copy/send it to laptop
   const sendClipboardText = useCallback(
     (text) => {
       const clean = String(text || '').trim();
@@ -297,17 +376,73 @@ export function ServerProvider({ navigationRef, children }) {
         showToast('Type or paste text first', 'info');
         return false;
       }
+      const clipId = generateId('clip');
       lastClipRef.current = clean;
-      dispatch(setClipboardText({ text: clean, source: CLIPBOARD_SOURCE.PHONE }));
-      const sent = sendClipboardTextToLaptop(clean);
+      dispatch(
+        setClipboardText({
+          text: clean,
+          source: CLIPBOARD_SOURCE.PHONE,
+          addToHistory: true,
+          id: clipId,
+          isRemote: false,
+        })
+      );
+      copyTextToPhoneClipboard(clean);
+      const sent = sendClipboardTextToLaptop(clean, { addToHistory: true, id: clipId });
       showToast(
-        sent ? 'Sent text to laptop' : 'Saved locally (connect laptop to sync)',
+        sent ? 'Saved & sent to laptop' : 'Saved locally (connect laptop to sync)',
         sent ? 'success' : 'info'
       );
       return true;
     },
     [dispatch, showToast]
   );
+
+  // Clear shared text on both phone and laptop
+  const clearSharedClipboardText = useCallback(() => {
+    lastClipRef.current = '';
+    dispatch(
+      setClipboardText({
+        text: '',
+        source: null,
+        addToHistory: false,
+        isRemote: false,
+      })
+    );
+    if (isClientConnected()) {
+      sendClipboardClearToLaptop();
+    }
+  }, [dispatch]);
+
+  // Remove shared clipboard screenshot on both phone and laptop
+  const removeSharedClipboardImage = useCallback(() => {
+    dispatch(setClipboardImage({ imageUri: null, source: null }));
+    if (isClientConnected()) {
+      sendClipboardImageClearToLaptop();
+    }
+    showToast('Clipboard image removed', 'info');
+  }, [dispatch, showToast]);
+
+  // Delete one clip item from Recent Clips on both phone and laptop
+  const removeClipItem = useCallback(
+    (id) => {
+      if (!id) return;
+      dispatch(removeClipboardHistoryItem(id));
+      if (isClientConnected()) {
+        sendClipRemoveToLaptop(id);
+      }
+    },
+    [dispatch]
+  );
+
+  // Clear all saved text clips on both phone and laptop
+  const clearAllClips = useCallback(() => {
+    dispatch(clearClipboardHistory());
+    if (isClientConnected()) {
+      sendClipHistoryClearToLaptop();
+    }
+    showToast('Clip history cleared', 'info');
+  }, [dispatch, showToast]);
 
   const pasteFromPhoneClipboard = useCallback(async () => {
     const text = await readPhoneClipboardText();
@@ -354,13 +489,20 @@ export function ServerProvider({ navigationRef, children }) {
   const value = {
     isFallbackIp,
     isStarting,
+    isPickingFile,
+    isPickingImage,
     startServer,
     stopServer,
     endClientSession,
     refreshIp,
     pickAndSendFile,
     pickAndSendClipboardImage,
+    syncLiveClipboardText,
     sendClipboardText,
+    clearSharedClipboardText,
+    removeSharedClipboardImage,
+    removeClipItem,
+    clearAllClips,
     pasteFromPhoneClipboard,
     copyToPhoneClipboard,
     openFile,

@@ -8,6 +8,7 @@ export const SERVER_CONFIG = {
   INACTIVITY_TIMEOUT_MS: 15 * 60 * 1000,
   DEFAULT_HOTSPOT_IP: '192.168.43.1',
   PROGRESS_THROTTLE_MS: 150,
+  CLIPBOARD_SYNC_DEBOUNCE_MS: 200,
   MAX_CLIPBOARD_IMAGE_BYTES: 10 * 1024 * 1024,
 };
 
@@ -22,7 +23,11 @@ export const WS_MSG = {
   FILE_OFFER: 'file_offer',
   FILE_RECEIVED: 'file_received',
   CLIPBOARD_TEXT: 'clipboard_text',
+  CLIPBOARD_CLEAR: 'clipboard_clear',
   CLIPBOARD_IMAGE: 'clipboard_image',
+  CLIPBOARD_IMAGE_CLEAR: 'clipboard_image_clear',
+  CLIPBOARD_CLIP_REMOVE: 'clipboard_clip_remove',
+  CLIPBOARD_HISTORY_CLEAR: 'clipboard_history_clear',
   DISCONNECT: 'disconnect',
   PING: 'ping',
   PONG: 'pong',

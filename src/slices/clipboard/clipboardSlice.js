@@ -7,6 +7,8 @@ const initialState = {
   imageUri: null,
   lastSource: null,
   updatedAt: null,
+  // Incremented only on remote/external text changes so live typing never jumps the cursor
+  remoteTextSeq: 0,
   history: [],
 };
 
@@ -15,17 +17,28 @@ const clipboardSlice = createSlice({
   initialState,
   reducers: {
     setClipboardText(state, action) {
-      const { text = '', source = null } = action.payload || {};
+      const {
+        text = '',
+        source = null,
+        addToHistory = true,
+        id = null,
+        isRemote = false,
+      } = action.payload || {};
       const now = Date.now();
       state.text = text;
-      state.lastSource = source;
+      state.lastSource = text.trim() ? source : null;
       state.updatedAt = now;
 
-      if (text.trim()) {
+      if (isRemote) {
+        state.remoteTextSeq += 1;
+      }
+
+      if (addToHistory && text.trim()) {
         const latest = state.history[0];
         if (!latest || latest.text !== text) {
+          const entryId = id || `clip-${now}-${Math.floor(Math.random() * 100000)}`;
           state.history.unshift({
-            id: `${now}-${state.history.length}`,
+            id: entryId,
             text,
             source,
             timestamp: now,
@@ -36,10 +49,20 @@ const clipboardSlice = createSlice({
         }
       }
     },
+    removeClipboardHistoryItem(state, action) {
+      const targetId = action.payload;
+      if (!targetId) return;
+      state.history = state.history.filter((entry) => entry.id !== targetId);
+    },
+    clearClipboardHistory(state) {
+      state.history = [];
+    },
     setClipboardImage(state, action) {
       const { imageUri = null, source = null } = action.payload || {};
       state.imageUri = imageUri;
-      state.lastSource = source;
+      if (imageUri) {
+        state.lastSource = source;
+      }
       state.updatedAt = Date.now();
     },
     clearClipboard() {
@@ -50,6 +73,8 @@ const clipboardSlice = createSlice({
 
 export const {
   setClipboardText,
+  removeClipboardHistoryItem,
+  clearClipboardHistory,
   setClipboardImage,
   clearClipboard,
 } = clipboardSlice.actions;
