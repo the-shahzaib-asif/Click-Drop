@@ -27,9 +27,11 @@ export function decodeWsFrame(buffer) {
   if (!buffer || buffer.length < 2) {
     return null;
   }
+  // Ensure real Buffer methods exist on Hermes (buffer@6.0.3 subarray returns plain Uint8Array)
+  const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
 
-  const firstByte = buffer[0];
-  const secondByte = buffer[1];
+  const firstByte = buf[0];
+  const secondByte = buf[1];
   const fin = (firstByte & 0x80) !== 0;
   const opcode = firstByte & 0x0f;
   const isMasked = (secondByte & 0x80) !== 0;
@@ -38,31 +40,31 @@ export function decodeWsFrame(buffer) {
   let offset = 2;
 
   if (payloadLength === 126) {
-    if (buffer.length < 4) return null;
-    payloadLength = buffer.readUInt16BE(2);
+    if (buf.length < 4) return null;
+    payloadLength = buf.readUInt16BE(2);
     offset = 4;
   } else if (payloadLength === 127) {
-    if (buffer.length < 10) return null;
+    if (buf.length < 10) return null;
     // Read 64-bit length safely (JS numbers handle up to 2^53 accurately)
-    const high = buffer.readUInt32BE(2);
-    const low = buffer.readUInt32BE(6);
+    const high = buf.readUInt32BE(2);
+    const low = buf.readUInt32BE(6);
     payloadLength = high * 4294967296 + low;
     offset = 10;
   }
 
   let maskKey = null;
   if (isMasked) {
-    if (buffer.length < offset + 4) return null;
-    maskKey = buffer.subarray(offset, offset + 4);
+    if (buf.length < offset + 4) return null;
+    maskKey = buf.slice(offset, offset + 4);
     offset += 4;
   }
 
   const totalLength = offset + payloadLength;
-  if (buffer.length < totalLength) {
+  if (buf.length < totalLength) {
     return null;
   }
 
-  const payload = Buffer.from(buffer.subarray(offset, totalLength));
+  const payload = Buffer.from(buf.slice(offset, totalLength));
   if (isMasked && maskKey) {
     // XOR every client byte with the 4-byte masking key per RFC 6455
     for (let i = 0; i < payload.length; i += 1) {

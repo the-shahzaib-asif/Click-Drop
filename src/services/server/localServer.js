@@ -349,8 +349,8 @@ function handleConnection(socket) {
       return;
     }
 
-    const req = parseHttpHeaders(headerBuffer.subarray(0, headerEnd));
-    const extraBody = headerBuffer.subarray(headerEnd + 4);
+    const req = parseHttpHeaders(headerBuffer.slice(0, headerEnd));
+    const extraBody = headerBuffer.slice(headerEnd + 4);
     headerBuffer = Buffer.alloc(0);
 
     await routeHttpRequest(req, extraBody);
@@ -548,7 +548,7 @@ function handleConnection(socket) {
     // Clamp trailing bytes if sender exceeds declared Content-Length
     let data = chunk;
     if (state.expectedSize > 0 && state.received + data.length > state.expectedSize) {
-      data = data.subarray(0, state.expectedSize - state.received);
+      data = data.slice(0, state.expectedSize - state.received);
     }
     state.received += data.length;
     // Avoid socket.pause()/resume() due to negative offset bug in react-native-tcp-socket@6.4.5
@@ -595,7 +595,7 @@ function handleConnection(socket) {
       if (!frame) {
         return;
       }
-      wsBuffer = wsBuffer.subarray(frame.totalLength);
+      wsBuffer = wsBuffer.slice(frame.totalLength);
 
       // Handle close frame (0x8)
       if (frame.opcode === 0x8) {

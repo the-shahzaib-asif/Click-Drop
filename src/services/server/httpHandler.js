@@ -21,7 +21,8 @@ function safeDecode(value) {
 
 // Parse raw HTTP header bytes into method, path, query map, and lowercase headers
 export function parseHttpHeaders(headerBuffer) {
-  const text = headerBuffer.toString('utf8');
+  const safeBuffer = Buffer.isBuffer(headerBuffer) ? headerBuffer : Buffer.from(headerBuffer);
+  const text = safeBuffer.toString('utf8');
   const lines = text.split('\r\n');
   const requestLine = (lines[0] || '').trim();
   const [method = 'GET', rawTarget = '/'] = requestLine.split(' ');
